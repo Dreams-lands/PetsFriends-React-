@@ -1,4 +1,4 @@
-import axios from 'axios';
+import axios from "axios";
 import type {
   AddressRecord,
   DeliveryMethodId,
@@ -10,16 +10,19 @@ import type {
   ProductReview,
   ServiceBookingRecord,
   SpaPackage,
-} from '../data/mockData';
-import type { PaymentGatewayConfig, WorkspaceUserRole } from '../data/adminData';
+} from "../data/mockData";
+import type {
+  PaymentGatewayConfig,
+  WorkspaceUserRole,
+} from "../data/adminData";
 
 const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
+  import.meta.env.VITE_API_BASE_URL || "https://petsfriend.online/api";
 
-const AUTH_TOKEN_STORAGE_KEY = 'petsfriend_auth_token';
+const AUTH_TOKEN_STORAGE_KEY = "petsfriend_auth_token";
 
 export function setStoredAuthToken(token?: string | null): void {
-  if (typeof window === 'undefined') return;
+  if (typeof window === "undefined") return;
   try {
     if (token) {
       window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
@@ -32,7 +35,7 @@ export function setStoredAuthToken(token?: string | null): void {
 }
 
 export function getStoredAuthToken(): string | null {
-  if (typeof window === 'undefined') return null;
+  if (typeof window === "undefined") return null;
   try {
     return window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
   } catch {
@@ -44,7 +47,7 @@ const http = axios.create({
   baseURL: API_BASE_URL,
   timeout: 12000,
   headers: {
-    'Content-Type': 'application/json',
+    "Content-Type": "application/json",
   },
 });
 
@@ -58,8 +61,8 @@ http.interceptors.request.use((config) => {
 
 export interface OnlinePaymentSessionDto {
   message: string;
-  gateway: 'vnpay' | 'momo';
-  environment: 'sandbox' | 'production';
+  gateway: "vnpay" | "momo";
+  environment: "sandbox" | "production";
   sandboxFallback?: boolean;
   orderCode: string;
   txnRef: string;
@@ -88,7 +91,7 @@ export interface AuthUserDto {
   fullName: string;
   email: string;
   phone: string;
-  role: 'customer' | WorkspaceUserRole;
+  role: "customer" | WorkspaceUserRole;
 }
 
 export interface CreateOrderPayload {
@@ -101,7 +104,7 @@ export interface CreateOrderPayload {
   deliveryMethod: DeliveryMethodId;
   shippingAddress: string;
   paymentMethod: string;
-  orderSource: 'online' | 'pos';
+  orderSource: "online" | "pos";
   status?: OrderStatus;
   totalAmount: number;
   staffName?: string;
@@ -132,7 +135,7 @@ export interface CreateBookingPayload {
 
 export function getApiErrorMessage(
   err: unknown,
-  fallback = 'Không thể kết nối đến máy chủ API (cổng 5000).'
+  fallback = "Không thể kết nối đến máy chủ API (cổng 5000).",
 ): string {
   if (axios.isAxiosError(err)) {
     const data = err.response?.data as
@@ -147,16 +150,19 @@ export function getApiErrorMessage(
 export const petsFriendApi = {
   // 1. Sản phẩm & Đánh giá
   getProducts: async (): Promise<ProductItem[]> => {
-    const res = await http.get<ProductItem[]>('/products');
+    const res = await http.get<ProductItem[]>("/products");
     return res.data;
   },
 
   createProduct: async (item: ProductItem): Promise<ProductItem> => {
-    const res = await http.post<ProductItem>('/products', item);
+    const res = await http.post<ProductItem>("/products", item);
     return res.data;
   },
 
-  updateProduct: async (id: string, item: ProductItem): Promise<ProductItem> => {
+  updateProduct: async (
+    id: string,
+    item: ProductItem,
+  ): Promise<ProductItem> => {
     const res = await http.put<ProductItem>(`/products/${id}`, item);
     return res.data;
   },
@@ -173,18 +179,18 @@ export const petsFriendApi = {
       petTag: string;
       rating: number;
       comment: string;
-    }
+    },
   ): Promise<ProductReview> => {
     const res = await http.post<ProductReview>(
       `/products/${productId}/reviews`,
-      payload
+      payload,
     );
     return res.data;
   },
 
   // 2. Gói Spa & Đặt lịch chăm sóc
   getSpaPackages: async (): Promise<SpaPackage[]> => {
-    const res = await http.get<SpaPackage[]>('/spa-packages');
+    const res = await http.get<SpaPackage[]>("/spa-packages");
     return res.data;
   },
 
@@ -192,29 +198,29 @@ export const petsFriendApi = {
     userId?: number;
     phone?: string;
   }): Promise<ServiceBookingRecord[]> => {
-    const res = await http.get<ServiceBookingRecord[]>('/service-bookings', {
+    const res = await http.get<ServiceBookingRecord[]>("/service-bookings", {
       params,
     });
     return res.data;
   },
 
   createBooking: async (
-    payload: CreateBookingPayload
+    payload: CreateBookingPayload,
   ): Promise<{ message: string; booking: ServiceBookingRecord }> => {
     const res = await http.post<{
       message: string;
       booking: ServiceBookingRecord;
-    }>('/service-bookings', payload);
+    }>("/service-bookings", payload);
     return res.data;
   },
 
   updateBooking: async (
     id: string,
-    payload: { status?: ServiceBookingRecord['status']; staffName?: string }
+    payload: { status?: ServiceBookingRecord["status"]; staffName?: string },
   ): Promise<ServiceBookingRecord> => {
     const res = await http.patch<ServiceBookingRecord>(
       `/service-bookings/${id}`,
-      payload
+      payload,
     );
     return res.data;
   },
@@ -223,22 +229,22 @@ export const petsFriendApi = {
   getOrders: async (params?: {
     userId?: number;
   }): Promise<LookupOrderEntry[]> => {
-    const res = await http.get<LookupOrderEntry[]>('/orders', { params });
+    const res = await http.get<LookupOrderEntry[]>("/orders", { params });
     return res.data;
   },
 
   lookupGuestOrder: async (
     phone: string,
-    orderCode: string
+    orderCode: string,
   ): Promise<LookupOrderEntry> => {
-    const res = await http.get<LookupOrderEntry>('/orders/lookup', {
+    const res = await http.get<LookupOrderEntry>("/orders/lookup", {
       params: { phone, orderCode },
     });
     return res.data;
   },
 
   createOrder: async (
-    payload: CreateOrderPayload
+    payload: CreateOrderPayload,
   ): Promise<{
     message: string;
     order: LookupOrderEntry;
@@ -258,18 +264,18 @@ export const petsFriendApi = {
         status: PaymentStatus;
         nextStep: string | null;
       };
-    }>('/orders', payload);
+    }>("/orders", payload);
     return res.data;
   },
 
   updateOrderStatus: async (
     orderCode: string,
     status: OrderStatus,
-    staffName?: string
+    staffName?: string,
   ): Promise<LookupOrderEntry> => {
     const res = await http.patch<LookupOrderEntry>(
       `/orders/${orderCode}/status`,
-      { status, staffName }
+      { status, staffName },
     );
     return res.data;
   },
@@ -277,7 +283,7 @@ export const petsFriendApi = {
   // 4. Xác thực, Hồ sơ cá nhân & Sổ địa chỉ
   login: async (
     identifier: string,
-    password: string
+    password: string,
   ): Promise<{
     message: string;
     token?: string;
@@ -289,7 +295,7 @@ export const petsFriendApi = {
       token?: string;
       user: AuthUserDto;
       addresses: AddressRecord[];
-    }>('/auth/login', { identifier, password });
+    }>("/auth/login", { identifier, password });
     if (res.data.token) setStoredAuthToken(res.data.token);
     return res.data;
   },
@@ -300,21 +306,22 @@ export const petsFriendApi = {
     phone: string;
     password: string;
   }): Promise<{ message: string; token?: string; user: AuthUserDto }> => {
-    const res = await http.post<{ message: string; token?: string; user: AuthUserDto }>(
-      '/auth/register',
-      payload
-    );
+    const res = await http.post<{
+      message: string;
+      token?: string;
+      user: AuthUserDto;
+    }>("/auth/register", payload);
     if (res.data.token) setStoredAuthToken(res.data.token);
     return res.data;
   },
 
   updateProfile: async (
     userId: number,
-    payload: { name: string; email: string; phone: string }
+    payload: { name: string; email: string; phone: string },
   ): Promise<{ message: string; user: AuthUserDto }> => {
     const res = await http.put<{ message: string; user: AuthUserDto }>(
       `/users/${userId}/profile`,
-      payload
+      payload,
     );
     return res.data;
   },
@@ -326,32 +333,32 @@ export const petsFriendApi = {
 
   addAddress: async (
     userId: number,
-    addr: Omit<AddressRecord, 'id'>
+    addr: Omit<AddressRecord, "id">,
   ): Promise<AddressRecord> => {
     const res = await http.post<AddressRecord>(
       `/users/${userId}/addresses`,
-      addr
+      addr,
     );
     return res.data;
   },
 
   updateAddress: async (
     userId: number,
-    addr: AddressRecord
+    addr: AddressRecord,
   ): Promise<AddressRecord> => {
     const res = await http.put<AddressRecord>(
       `/users/${userId}/addresses/${addr.id}`,
-      addr
+      addr,
     );
     return res.data;
   },
 
   setDefaultAddress: async (
     userId: number,
-    addressId: string
+    addressId: string,
   ): Promise<AddressRecord> => {
     const res = await http.patch<AddressRecord>(
-      `/users/${userId}/addresses/${addressId}/default`
+      `/users/${userId}/addresses/${addressId}/default`,
     );
     return res.data;
   },
@@ -367,21 +374,21 @@ export const petsFriendApi = {
     topic: string;
     message: string;
   }): Promise<void> => {
-    await http.post('/contact-messages', payload);
+    await http.post("/contact-messages", payload);
   },
 
   // 6. Cổng thanh toán trực tuyến (VNPay QR, MoMo QR, COD)
   getPaymentGateways: async (): Promise<PaymentGatewayConfig> => {
-    const res = await http.get<PaymentGatewayConfig>('/payment-gateways');
+    const res = await http.get<PaymentGatewayConfig>("/payment-gateways");
     return res.data;
   },
 
   updatePaymentGateways: async (
-    payload: Partial<PaymentGatewayConfig>
+    payload: Partial<PaymentGatewayConfig>,
   ): Promise<PaymentGatewayConfig & { message: string }> => {
     const res = await http.put<PaymentGatewayConfig & { message: string }>(
-      '/payment-gateways',
-      payload
+      "/payment-gateways",
+      payload,
     );
     return res.data;
   },
@@ -393,8 +400,8 @@ export const petsFriendApi = {
     returnUrl?: string;
   }): Promise<OnlinePaymentSessionDto> => {
     const res = await http.post<OnlinePaymentSessionDto>(
-      '/payments/vnpay/create',
-      payload
+      "/payments/vnpay/create",
+      payload,
     );
     return res.data;
   },
@@ -406,26 +413,26 @@ export const petsFriendApi = {
     sandboxFallback?: boolean;
   }): Promise<OnlinePaymentSessionDto> => {
     const res = await http.post<OnlinePaymentSessionDto>(
-      '/payments/momo/create',
-      payload
+      "/payments/momo/create",
+      payload,
     );
     return res.data;
   },
 
   getOrderPayment: async (
     orderCode: string,
-    phone?: string
+    phone?: string,
   ): Promise<OrderPaymentDetailDto> => {
     const res = await http.get<OrderPaymentDetailDto>(
       `/payments/orders/${encodeURIComponent(orderCode)}`,
-      { params: phone ? { phone } : undefined }
+      { params: phone ? { phone } : undefined },
     );
     return res.data;
   },
 
   sandboxCompletePayment: async (
     orderCode: string,
-    payload: { phone?: string; outcome?: 'success' | 'failed' }
+    payload: { phone?: string; outcome?: "success" | "failed" },
   ): Promise<{
     message: string;
     success: boolean;
@@ -439,7 +446,10 @@ export const petsFriendApi = {
       orderCode: string;
       txnRef: string;
       order?: LookupOrderEntry;
-    }>(`/payments/orders/${encodeURIComponent(orderCode)}/sandbox-complete`, payload);
+    }>(
+      `/payments/orders/${encodeURIComponent(orderCode)}/sandbox-complete`,
+      payload,
+    );
     return res.data;
   },
 };
