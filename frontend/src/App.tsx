@@ -1859,7 +1859,7 @@ export function App() {
                     })()}
 
                     <section className="max-w-[1320px] mx-auto px-5 sm:px-8 lg:px-12 pt-6 pb-2">
-                      <div className="rounded-2xl bg-white border border-[#dfe6f0] px-6 py-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                      <div className="rounded-2xl bg-white border border-[#dfe6f0] px-4 py-4 sm:px-6 sm:py-5 grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
                         {[
                           {
                             icon: ShieldCheck,
@@ -1946,7 +1946,7 @@ export function App() {
                         </button>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                      <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
                         {STOREFRONT_SUPPLIES.map((sup) => (
                           <motion.button
                             key={sup.id}
@@ -2029,7 +2029,7 @@ export function App() {
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                      <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
                         {featuredProducts.map((item) => (
                           <div
                             key={item.id}
@@ -2144,7 +2144,7 @@ export function App() {
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 pt-6">
+                        <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6 pt-6">
                           {flashSaleProducts.map((item) => (
                             <div
                               key={item.id}
@@ -2777,7 +2777,7 @@ export function App() {
                         </button>
                       </div>
                     ) : (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                      <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
                         {filteredPromotionsList.map((item, idx) => (
                           <TiltCard
                             key={item.id}
