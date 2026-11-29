@@ -27,6 +27,7 @@ import type {
   ServiceBookingRecord,
 } from '../data/mockData';
 import { formatCurrency, ORDER_STATUS_META } from '../data/mockData';
+import { handleProductImageError } from '../lib/utils';
 
 export type AccountTab =
   | 'profile'
@@ -787,6 +788,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                               <img
                                 src={item.image}
                                 alt={item.name}
+                                onError={(e) => handleProductImageError(e)}
                                 className="w-16 h-16 rounded-xl object-cover border border-[#dfe6f0] shrink-0 bg-[#f6f8fb]"
                               />
                               <div className="min-w-0">
@@ -977,12 +979,13 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenProduct(product.id)}
-                        className="aspect-square bg-[#f6f8fb] overflow-hidden cursor-pointer"
+                        className="aspect-square bg-white border-b border-[#eef2f7] p-3 overflow-hidden cursor-pointer"
                       >
                         <img
                           src={product.image}
                           alt={product.name}
-                          className="w-full h-full object-cover hover:scale-105 transition duration-300"
+                          onError={(e) => handleProductImageError(e)}
+                          className="w-full h-full object-contain hover:scale-105 transition duration-300"
                         />
                       </button>
                       <div className="p-4 flex-1 flex flex-col">

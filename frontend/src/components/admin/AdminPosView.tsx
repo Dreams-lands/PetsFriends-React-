@@ -18,6 +18,7 @@ import type { LookupOrderEntry, ProductCategory, ProductItem } from '../../data/
 import { formatCurrency } from '../../data/mockData';
 import type { StoreSettings } from '../../data/adminData';
 import { QrCodeSvg } from '../QrCodeSvg';
+import { handleProductImageError } from '../../lib/utils';
 
 interface AdminPosViewProps {
   products: ProductItem[];
@@ -345,6 +346,7 @@ export const AdminPosView: React.FC<AdminPosViewProps> = ({
                     <img
                       src={p.image}
                       alt={p.name}
+                      onError={(e) => handleProductImageError(e)}
                       className="w-11 h-11 rounded-lg object-cover border border-[#dfe6f0] shrink-0"
                     />
                     <div className="min-w-0 flex-1">

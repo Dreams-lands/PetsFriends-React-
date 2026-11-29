@@ -27,8 +27,9 @@ app.use((err, req, res, next) => {
   return next(err);
 });
 
-// Phục vụ ảnh tĩnh tải lên (sản phẩm, v.v.)
+// Phục vụ ảnh tĩnh tải lên (sản phẩm, v.v.) và thư mục ảnh public của storefront
 app.use('/uploads', express.static(path.join(__dirname, '../backend/uploads')));
+app.use('/images', express.static(path.join(__dirname, '../frontend/public/images')));
 
 // Swagger UI & OpenAPI JSON
 app.get('/openapi.json', (req, res, next) => {

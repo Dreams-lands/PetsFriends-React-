@@ -4,12 +4,37 @@ import { Headphones, X, Send, Sparkles } from 'lucide-react';
 
 interface FloatingContactProps {
   onQuickToast?: (msg: string) => void;
+  zaloUrl?: string;
+  facebookUrl?: string;
 }
 
-const ZALO_PROFILE_URL = 'https://zalo.me/0909686868';
-const FACEBOOK_PROFILE_URL = 'https://www.facebook.com/pethub.vn';
+const DEFAULT_ZALO_URL = 'https://zalo.me/0325856381';
+const DEFAULT_FACEBOOK_URL = 'https://www.facebook.com/pethub.vn';
 
-export const FloatingContact: React.FC<FloatingContactProps> = () => {
+function normalizeZaloUrl(rawUrl?: string): string {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return DEFAULT_ZALO_URL;
+  if (/^[+\d\s.-]{8,16}$/.test(trimmed)) {
+    const digits = trimmed.replace(/[^\d]/g, '');
+    return digits ? `https://zalo.me/${digits}` : DEFAULT_ZALO_URL;
+  }
+  if (/^zalo\.me\//i.test(trimmed)) {
+    return `https://${trimmed}`;
+  }
+  return trimmed;
+}
+
+export const FloatingContact: React.FC<FloatingContactProps> = ({
+  zaloUrl,
+  facebookUrl,
+}) => {
+  const resolvedZaloUrl = normalizeZaloUrl(zaloUrl);
+  const resolvedFacebookUrl = facebookUrl?.trim() || DEFAULT_FACEBOOK_URL;
+  const zaloPhoneMatch = resolvedZaloUrl.match(/zalo\.me\/(\d+)/i);
+  const zaloLabel = zaloPhoneMatch
+    ? `Zalo PetsFriend (${zaloPhoneMatch[1]})`
+    : 'Chat Zalo PetsFriend';
+
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [supportOpen, setSupportOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
@@ -55,19 +80,19 @@ export const FloatingContact: React.FC<FloatingContactProps> = () => {
                 transition={{ duration: 0.18 }}
                 className="mr-3 px-3 py-1.5 rounded-lg bg-[#17324d] text-white text-xs font-semibold shadow-md whitespace-nowrap"
               >
-                Trang Zalo cá nhân
+                {zaloLabel}
               </motion.div>
             )}
           </AnimatePresence>
 
           <motion.a
-            href={ZALO_PROFILE_URL}
+            href={resolvedZaloUrl}
             target="_blank"
             rel="noopener noreferrer"
             whileHover={{ scale: 1.08 }}
             whileTap={{ scale: 0.94 }}
             className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-[#0068FF] text-white flex items-center justify-center shadow-[0_4px_16px_rgba(0,104,255,0.28)] cursor-pointer border-2 border-white"
-            aria-label="Mở trang Zalo cá nhân"
+            aria-label={zaloLabel}
           >
             <span className="font-extrabold text-[12px] sm:text-[13px] tracking-tight leading-none">Zalo</span>
           </motion.a>
@@ -94,7 +119,7 @@ export const FloatingContact: React.FC<FloatingContactProps> = () => {
           </AnimatePresence>
 
           <motion.a
-            href={FACEBOOK_PROFILE_URL}
+            href={resolvedFacebookUrl}
             target="_blank"
             rel="noopener noreferrer"
             whileHover={{ scale: 1.08 }}

@@ -2,6 +2,7 @@ import React, { useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Heart, Star, ShoppingBag } from 'lucide-react';
 import type { ProductItem } from '../data/mockData';
+import { handleProductImageError } from '../lib/utils';
 
 interface TiltCardProps {
   item: ProductItem;
@@ -102,19 +103,20 @@ export const TiltCard: React.FC<TiltCardProps> = ({
       />
 
       {/* Image Container */}
-      <div className="relative h-[220px] w-full overflow-hidden" style={{ backgroundColor: item.bgTone }}>
+      <div className="relative h-[220px] w-full overflow-hidden bg-white border-b border-[#eef2f7]">
         <button
           type="button"
           onClick={() => onViewProduct(item)}
           aria-label={`Xem chi tiết ${item.name}`}
-          className="w-full h-full block cursor-pointer focus-visible:outline-offset-[-2px]"
+          className="w-full h-full block cursor-pointer p-3 focus-visible:outline-offset-[-2px]"
         >
           <img
             src={item.image}
             alt={item.name}
             loading="lazy"
             decoding="async"
-            className="w-full h-full object-cover object-center transition-transform duration-700 ease-out group-hover:scale-105"
+            onError={(e) => handleProductImageError(e)}
+            className="w-full h-full object-contain object-center transition-transform duration-500 ease-out group-hover:scale-105"
           />
         </button>
 

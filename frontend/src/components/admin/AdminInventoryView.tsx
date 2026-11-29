@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import type { ProductCategory, ProductItem } from '../../data/mockData';
 import { formatCurrency } from '../../data/mockData';
+import { PRODUCT_SUBTYPES, type ProductSubType } from '../../data/categories';
 import {
   ADMIN_CATEGORY_LABELS,
   downloadCsvFile,
@@ -26,6 +27,7 @@ import {
 } from '../../data/adminData';
 import type { ConfirmDialogState } from '../ConfirmDialog';
 import { AdminPagination } from './AdminUiPrimitives';
+import { DEFAULT_PRODUCT_IMAGE_FALLBACK, handleProductImageError } from '../../lib/utils';
 
 interface AdminInventoryViewProps {
   products: ProductItem[];
@@ -39,11 +41,11 @@ interface AdminInventoryViewProps {
 
 const columnHelper = createColumnHelper<ProductItem>();
 
-const SUBTYPE_OPTIONS_BY_CAT: Record<Exclude<ProductCategory, 'spa'>, string[]> = {
-  food: ['Dinh dưỡng & Hạt khô', 'Pate & Sốt thưởng'],
-  hygiene: ['Thuốc & Chăm sóc da', 'Sữa tắm & Vệ sinh'],
-  bed: ['Giường - Nệm - Thảm', 'Lồng - Chuồng'],
-  backpack: ['Địu - Balo - Túi xách', 'Dây dắt - Vòng cổ', 'Hộp cát & Khay vệ sinh', 'Dụng cụ ăn uống'],
+const SUBTYPE_OPTIONS_BY_CAT: Record<Exclude<ProductCategory, 'spa'>, ProductSubType[]> = {
+  food: PRODUCT_SUBTYPES.filter((s) => s.category === 'food').map((s) => s.id),
+  hygiene: PRODUCT_SUBTYPES.filter((s) => s.category === 'hygiene').map((s) => s.id),
+  bed: PRODUCT_SUBTYPES.filter((s) => s.category === 'bed').map((s) => s.id),
+  backpack: PRODUCT_SUBTYPES.filter((s) => s.category === 'backpack').map((s) => s.id),
 };
 
 export const AdminInventoryView: React.FC<AdminInventoryViewProps> = ({
@@ -153,6 +155,10 @@ export const AdminInventoryView: React.FC<AdminInventoryViewProps> = ({
   const handleApplyDiscountPercent = (pct: number | '') => {
     setFormDiscountPercent(pct);
     if (pct === '' || pct <= 0) {
+      const prevBase = Number(formOriginalPrice.replace(/\D/g, '')) || 0;
+      if (prevBase > formPrice) {
+        setFormPrice(prevBase);
+      }
       setFormOriginalPrice('');
       return;
     }
@@ -223,6 +229,14 @@ export const AdminInventoryView: React.FC<AdminInventoryViewProps> = ({
           reviews: [],
         };
 
+    const resolvedImage = formImage.trim() || base.image || DEFAULT_PRODUCT_IMAGE_FALLBACK;
+    const resolvedGallery =
+      editingProduct && resolvedImage !== editingProduct.image
+        ? [resolvedImage, ...(base.gallery || []).filter((g) => g && g !== resolvedImage)].slice(0, 4)
+        : base.gallery?.length
+          ? base.gallery
+          : [resolvedImage];
+
     const nextItem: ProductItem = {
       ...base,
       name: formName.trim(),
@@ -237,7 +251,8 @@ export const AdminInventoryView: React.FC<AdminInventoryViewProps> = ({
       isFlashSale: hasPromo,
       badge: hasPromo ? `ƯU ĐÃI −${pct}%` : base.badge,
       stockCount: Math.max(0, formStock),
-      image: formImage.trim() || base.image,
+      image: resolvedImage,
+      gallery: resolvedGallery,
       packSize: formPackSize.trim() || base.packSize,
       isFeatured: !hasPromo && formFeatured,
     };
@@ -279,7 +294,8 @@ export const AdminInventoryView: React.FC<AdminInventoryViewProps> = ({
               <img
                 src={item.image}
                 alt={item.name}
-                className="w-11 h-11 rounded-xl object-cover border border-[#dfe6f0] shrink-0 bg-[#f8faff]"
+                onError={(e) => handleProductImageError(e)}
+                className="w-11 h-11 rounded-xl object-contain p-0.5 border border-[#dfe6f0] shrink-0 bg-white"
               />
               <div className="min-w-0">
                 <div className="text-[13px] font-bold text-[#17324d] line-clamp-1">
@@ -817,12 +833,22 @@ export const AdminInventoryView: React.FC<AdminInventoryViewProps> = ({
                   <label className="block text-[12px] font-bold text-[#17324d] mb-1">
                     Đường dẫn ảnh
                   </label>
-                  <input
-                    type="text"
-                    value={formImage}
-                    onChange={(e) => setFormImage(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-[#dfe6f0] bg-[#f8faff] text-[13px]"
-                  />
+                  <div className="flex items-center gap-2.5">
+                    <img
+                      key={formImage}
+                      src={formImage.trim() || DEFAULT_PRODUCT_IMAGE_FALLBACK}
+                      alt={formName || 'Xem trước ảnh sản phẩm'}
+                      onError={(e) => handleProductImageError(e)}
+                      className="w-10 h-10 rounded-xl object-contain p-0.5 border border-[#dfe6f0] shrink-0 bg-white"
+                    />
+                    <input
+                      type="text"
+                      value={formImage}
+                      onChange={(e) => setFormImage(e.target.value)}
+                      placeholder="/images/products/.../1.jpg"
+                      className="w-full h-10 px-3 rounded-xl border border-[#dfe6f0] bg-[#f8faff] text-[13px]"
+                    />
+                  </div>
                 </div>
               </div>
 

@@ -108,7 +108,7 @@ export const INITIAL_STORE_SETTINGS: StoreSettings = {
   hotline: '1900 6868',
   phone: '0909 686 868',
   email: 'chamsoc@pethub.vn',
-  zaloUrl: 'https://zalo.me/0909686868',
+  zaloUrl: 'https://zalo.me/0325856381',
   facebookUrl: 'https://www.facebook.com/pethub.vn',
   hours: '08:00 – 21:00 mỗi ngày',
   timezone: 'Asia/Ho_Chi_Minh (UTC+07:00)',

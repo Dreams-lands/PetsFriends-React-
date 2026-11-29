@@ -29,6 +29,7 @@ import {
 } from '../../data/adminData';
 import type { ConfirmDialogState } from '../ConfirmDialog';
 import { AdminPagination } from './AdminUiPrimitives';
+import { handleProductImageError } from '../../lib/utils';
 
 interface AdminOrdersViewProps {
   orders: LookupOrderEntry[];
@@ -613,6 +614,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                       <img
                         src={item.image}
                         alt={item.name}
+                        onError={(e) => handleProductImageError(e)}
                         className="w-11 h-11 rounded-lg object-cover border border-[#dfe6f0] shrink-0"
                       />
                       <div className="min-w-0">

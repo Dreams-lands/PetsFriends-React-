@@ -1,3 +1,42 @@
+const fs = require('fs');
+const path = require('path');
+
+const PRODUCT_IMAGES_ROOT = path.resolve(__dirname, '../../../frontend/public/images/products');
+const GALLERY_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+
+function buildProductGallery(primaryImage) {
+  const clean = String(primaryImage || '').trim();
+  if (!clean) return [];
+
+  const match = clean.match(/^\/images\/products\/([^/]+)\/([^/?#]+)$/);
+  if (!match) {
+    return [clean];
+  }
+
+  const folderName = match[1];
+  const folderPath = path.join(PRODUCT_IMAGES_ROOT, folderName);
+
+  try {
+    if (fs.existsSync(folderPath) && fs.statSync(folderPath).isDirectory()) {
+      const files = fs
+        .readdirSync(folderPath)
+        .filter((f) => GALLERY_IMAGE_EXTS.has(path.extname(f).toLowerCase()))
+        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+        .map((f) => `/images/products/${folderName}/${f}`);
+
+      if (files.length > 0) {
+        return files.includes(clean)
+          ? [clean, ...files.filter((url) => url !== clean)].slice(0, 4)
+          : files.slice(0, 4);
+      }
+    }
+  } catch {
+    // Fallback below when static public directory is unavailable
+  }
+
+  return [clean];
+}
+
 function formatCurrency(amount) {
   const num = Number(amount || 0);
   return `${num.toLocaleString('vi-VN')}₫`;
@@ -152,7 +191,7 @@ function mapProductRow(row, reviews = []) {
     subType: row.SubType || defaultSubTypeByCat[row.CategoryCode] || 'Dụng cụ ăn uống',
     petType: row.PetType || 'both',
     image: row.PrimaryImage,
-    gallery: [row.PrimaryImage],
+    gallery: buildProductGallery(row.PrimaryImage),
     bgTone: '#eff5ff',
     stockCount: Number(row.StockCount || 0),
     highlights: [

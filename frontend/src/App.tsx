@@ -119,6 +119,122 @@ import {
 import { PaymentQrModal } from "./components/PaymentQrModal";
 import { useModalFocusTrap } from "./lib/useModalFocusTrap";
 import { useThemeDroplet } from "./lib/useThemeDroplet";
+import {
+  DEFAULT_PRODUCT_IMAGE_FALLBACK,
+  handleProductImageError,
+} from "./lib/utils";
+
+function isLegacyOrStaleRemoteImage(
+  src: string | undefined,
+  catalogImage?: string,
+): boolean {
+  const trimmed = (src || "").trim();
+  if (!trimmed) return true;
+  if (trimmed.startsWith("/images/prod-")) return true;
+  if (
+    trimmed.includes("images.unsplash.com") &&
+    Boolean(catalogImage && catalogImage.startsWith("/images/products/"))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function mergeCatalogWithBackendProducts(
+  backendProducts: ProductItem[],
+): ProductItem[] {
+  if (!Array.isArray(backendProducts) || backendProducts.length === 0) {
+    return CATALOG_PRODUCTS;
+  }
+
+  const apiById = new Map<string, ProductItem>();
+  for (const item of backendProducts) {
+    if (item && item.id) {
+      apiById.set(item.id, item);
+    }
+  }
+
+  const catalogIds = new Set(CATALOG_PRODUCTS.map((c) => c.id));
+
+  const dbOnlyProducts: ProductItem[] = backendProducts
+    .filter((item) => item && item.id && !catalogIds.has(item.id))
+    .map((item) => {
+      const safeImage = item.image?.trim() || DEFAULT_PRODUCT_IMAGE_FALLBACK;
+      const cleanGallery = Array.isArray(item.gallery)
+        ? item.gallery.filter((g) => Boolean(g && g.trim()))
+        : [];
+      return {
+        ...item,
+        image: safeImage,
+        gallery: cleanGallery.length > 0 ? cleanGallery : [safeImage],
+      };
+    });
+
+  const mergedCatalog: ProductItem[] = CATALOG_PRODUCTS.map((catItem) => {
+    const apiItem = apiById.get(catItem.id);
+    if (!apiItem) return catItem;
+
+    const useCatalogPrimaryImage = isLegacyOrStaleRemoteImage(
+      apiItem.image,
+      catItem.image,
+    );
+    const resolvedImage = useCatalogPrimaryImage
+      ? catItem.image
+      : apiItem.image.trim();
+
+    const apiGallery = Array.isArray(apiItem.gallery)
+      ? apiItem.gallery.filter((g) => Boolean(g && g.trim()))
+      : [];
+    const hasRichApiGallery =
+      apiGallery.length >= 2 &&
+      apiGallery.every((g) => !isLegacyOrStaleRemoteImage(g, catItem.image));
+
+    const resolvedGallery = hasRichApiGallery
+      ? apiGallery
+      : catItem.gallery?.length
+        ? useCatalogPrimaryImage
+          ? catItem.gallery
+          : [
+              resolvedImage,
+              ...catItem.gallery.filter((g) => g !== resolvedImage),
+            ].slice(0, 4)
+        : [resolvedImage];
+
+    const resolvedHighlights =
+      Array.isArray(apiItem.highlights) &&
+      apiItem.highlights.length >= (catItem.highlights?.length || 0) &&
+      apiItem.highlights.length > 2
+        ? apiItem.highlights
+        : catItem.highlights;
+
+    const resolvedDescription =
+      apiItem.description &&
+      apiItem.description !== apiItem.shortDesc &&
+      apiItem.description.length >= (catItem.description?.length || 0)
+        ? apiItem.description
+        : catItem.description || apiItem.description;
+
+    const hasApiReviews =
+      Array.isArray(apiItem.reviews) && apiItem.reviews.length > 0;
+
+    return {
+      ...catItem,
+      ...apiItem,
+      image: resolvedImage,
+      gallery: resolvedGallery,
+      description: resolvedDescription,
+      highlights: resolvedHighlights,
+      bgTone: apiItem.bgTone || catItem.bgTone,
+      soldCount: apiItem.soldCount ?? catItem.soldCount,
+      totalStock: apiItem.totalStock ?? catItem.totalStock,
+      reviews: hasApiReviews ? apiItem.reviews : catItem.reviews,
+      reviewCount: hasApiReviews ? apiItem.reviewCount : catItem.reviewCount,
+      rating: hasApiReviews ? apiItem.rating : catItem.rating,
+    };
+  });
+
+  return [...dbOnlyProducts, ...mergedCatalog];
+}
 
 interface OrderSnapshot {
   code: string;
@@ -456,7 +572,7 @@ export function App() {
     ]);
 
     if (prodRes.status === "fulfilled" && prodRes.value.length > 0) {
-      setProducts(prodRes.value);
+      setProducts(mergeCatalogWithBackendProducts(prodRes.value));
     }
     if (pkgRes.status === "fulfilled" && pkgRes.value.length > 0) {
       setSpaPackages(pkgRes.value);
@@ -658,7 +774,7 @@ export function App() {
 
       if (nextStatus === "cancelled") {
         const refreshedProducts = await petsFriendApi.getProducts();
-        setProducts(refreshedProducts);
+        setProducts(mergeCatalogWithBackendProducts(refreshedProducts));
       }
       triggerToast(
         `Đơn #${orderId} đã chuyển sang "${ORDER_STATUS_META[nextStatus].label}".`,
@@ -1087,6 +1203,16 @@ export function App() {
     );
   }, [products, selectedProductId]);
 
+  const productGallery = useMemo(() => {
+    const raw = Array.isArray(selectedProduct.gallery)
+      ? selectedProduct.gallery.filter((src) => Boolean(src && src.trim()))
+      : [];
+    if (raw.length > 0) return raw;
+    return selectedProduct.image
+      ? [selectedProduct.image]
+      : [DEFAULT_PRODUCT_IMAGE_FALLBACK];
+  }, [selectedProduct]);
+
   const productReviews = useMemo(() => {
     return selectedProduct.reviews || [];
   }, [selectedProduct]);
@@ -1329,7 +1455,7 @@ export function App() {
 
       // Cập nhật lại tồn kho mới nhất từ MySQL
       const refreshedProducts = await petsFriendApi.getProducts();
-      setProducts(refreshedProducts);
+      setProducts(mergeCatalogWithBackendProducts(refreshedProducts));
 
       // Nếu khách chọn VNPay hoặc MoMo -> tạo phiên thanh toán & mở cửa sổ mã QR ngay
       if (
@@ -1958,13 +2084,14 @@ export function App() {
                             className="group card-elevate text-left rounded-2xl bg-white border border-[#dfe6f0] hover:border-[#0667d0]/50 p-5 cursor-pointer transition-colors duration-300 flex flex-col justify-between press-tactile"
                           >
                             <div className="w-full">
-                              <div className="h-48 w-full rounded-xl overflow-hidden mb-5 bg-[#f8faff]">
+                              <div className="h-48 w-full rounded-xl overflow-hidden mb-5 bg-white border border-[#eef2f7] p-3">
                                 <img
                                   src={sup.image}
                                   alt={sup.title}
                                   loading="lazy"
                                   decoding="async"
-                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                                  onError={(e) => handleProductImageError(e)}
+                                  className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500"
                                 />
                               </div>
                               <h3 className="text-[19px] font-bold text-[#17324d] group-hover:text-[#0667d0] transition-colors">
@@ -2036,7 +2163,7 @@ export function App() {
                             className="group card-elevate rounded-2xl bg-white border border-[#dfe6f0] hover:border-[#0667d0]/40 p-4 flex flex-col justify-between transition-colors"
                           >
                             <div>
-                              <div className="relative aspect-square w-full rounded-xl bg-[#f8faff] overflow-hidden mb-3.5">
+                              <div className="relative aspect-square w-full rounded-xl bg-white border border-[#eef2f7] overflow-hidden mb-3.5">
                                 {item.discountBadge && (
                                   <span className="pointer-events-none absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-[#c2410c] text-white text-[12px] font-bold z-10">
                                     {item.discountBadge}
@@ -2046,14 +2173,15 @@ export function App() {
                                   type="button"
                                   onClick={() => openProductDetail(item)}
                                   aria-label={`Xem chi tiết ${item.name}`}
-                                  className="w-full h-full block cursor-pointer"
+                                  className="w-full h-full block cursor-pointer p-2.5"
                                 >
                                   <img
                                     src={item.image}
                                     alt={item.name}
                                     loading="lazy"
                                     decoding="async"
-                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                                    onError={(e) => handleProductImageError(e)}
+                                    className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500"
                                   />
                                 </button>
                               </div>
@@ -2151,7 +2279,7 @@ export function App() {
                               className="group card-elevate rounded-2xl bg-white border border-[#dfe6f0] hover:border-[#0667d0]/40 p-4 flex flex-col justify-between transition-colors"
                             >
                               <div>
-                                <div className="relative aspect-square w-full rounded-xl bg-[#f8faff] overflow-hidden mb-3">
+                                <div className="relative aspect-square w-full rounded-xl bg-white border border-[#eef2f7] overflow-hidden mb-3">
                                   {item.discountBadge && (
                                     <span className="pointer-events-none absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-[#c2410c] text-white text-[12px] font-bold z-10">
                                       {item.discountBadge}
@@ -2161,14 +2289,15 @@ export function App() {
                                     type="button"
                                     onClick={() => openProductDetail(item)}
                                     aria-label={`Xem chi tiết ${item.name}`}
-                                    className="w-full h-full block cursor-pointer"
+                                    className="w-full h-full block cursor-pointer p-2.5"
                                   >
                                     <img
                                       src={item.image}
                                       alt={item.name}
                                       loading="lazy"
                                       decoding="async"
-                                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                                      onError={(e) => handleProductImageError(e)}
+                                      className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500"
                                     />
                                   </button>
                                 </div>
@@ -2895,43 +3024,78 @@ export function App() {
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
                       {/* Left Visual Gallery */}
                       <div className="lg:col-span-7 space-y-4">
-                        <div className="relative aspect-4/3 rounded-2xl bg-[#eff5ff] border border-[#dfe6f0] overflow-hidden">
-                          {selectedProduct.discountBadge && (
-                            <span className="absolute top-4 left-4 px-3 py-1 rounded-full bg-[#c2410c] text-white text-[12px] font-bold z-10">
-                              {selectedProduct.discountBadge}
-                            </span>
-                          )}
-                          <img
-                            src={
-                              selectedProduct.gallery[activeGalleryIdx] ||
-                              selectedProduct.image
-                            }
-                            alt={selectedProduct.name}
-                            className="w-full h-full object-cover"
-                          />
-                        </div>
-
-                        {selectedProduct.gallery.length > 1 && (
-                          <div className="grid grid-cols-4 gap-3">
-                            {selectedProduct.gallery.map((img, idx) => (
-                              <button
-                                key={idx}
-                                onClick={() => setActiveGalleryIdx(idx)}
-                                className={`aspect-square rounded-xl bg-[#eff5ff] border-2 overflow-hidden cursor-pointer transition ${
-                                  activeGalleryIdx === idx
-                                    ? "border-[#0667d0]"
-                                    : "border-transparent opacity-75 hover:opacity-100"
-                                }`}
-                              >
+                        {(() => {
+                          const safeGalleryIdx = Math.min(
+                            activeGalleryIdx,
+                            Math.max(0, productGallery.length - 1),
+                          );
+                          const activeImgSrc =
+                            productGallery[safeGalleryIdx] ||
+                            productGallery[0] ||
+                            selectedProduct.image;
+                          const thumbGridClass =
+                            productGallery.length === 2
+                              ? "grid-cols-2 max-w-[272px]"
+                              : productGallery.length === 3
+                                ? "grid-cols-3 max-w-[412px]"
+                                : "grid-cols-4";
+                          return (
+                            <>
+                              <div className="relative aspect-4/3 rounded-2xl bg-white border border-[#dfe6f0] overflow-hidden p-4 sm:p-6 flex items-center justify-center">
+                                {selectedProduct.discountBadge && (
+                                  <span className="absolute top-4 left-4 px-3 py-1 rounded-full bg-[#c2410c] text-white text-[12px] font-bold z-10">
+                                    {selectedProduct.discountBadge}
+                                  </span>
+                                )}
                                 <img
-                                  src={img}
-                                  alt={`${selectedProduct.name} ảnh ${idx + 1}`}
-                                  className="w-full h-full object-cover"
+                                  key={`${selectedProduct.id}-${safeGalleryIdx}`}
+                                  src={activeImgSrc}
+                                  alt={selectedProduct.name}
+                                  onError={(e) =>
+                                    handleProductImageError(
+                                      e,
+                                      selectedProduct.image,
+                                    )
+                                  }
+                                  className="w-full h-full object-contain"
                                 />
-                              </button>
-                            ))}
-                          </div>
-                        )}
+                              </div>
+
+                              {productGallery.length > 1 && (
+                                <div className={`grid ${thumbGridClass} gap-3`}>
+                                  {productGallery.map((img, idx) => (
+                                    <button
+                                      key={`${selectedProduct.id}-thumb-${idx}`}
+                                      type="button"
+                                      onClick={() => setActiveGalleryIdx(idx)}
+                                      aria-pressed={safeGalleryIdx === idx}
+                                      aria-label={`Xem ảnh ${idx + 1} của ${selectedProduct.name}`}
+                                      className={`aspect-square rounded-xl bg-white border-2 overflow-hidden p-1.5 cursor-pointer transition ${
+                                        safeGalleryIdx === idx
+                                          ? "border-[#0667d0] ring-2 ring-[#0667d0]/20"
+                                          : "border-[#dfe6f0] opacity-80 hover:opacity-100 hover:border-[#93c5fd]"
+                                      }`}
+                                    >
+                                      <img
+                                        src={img}
+                                        alt={`${selectedProduct.name} ảnh ${idx + 1}`}
+                                        loading="lazy"
+                                        decoding="async"
+                                        onError={(e) =>
+                                          handleProductImageError(
+                                            e,
+                                            selectedProduct.image,
+                                          )
+                                        }
+                                        className="w-full h-full object-contain"
+                                      />
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </>
+                          );
+                        })()}
 
                         <div className="p-4 rounded-xl bg-[#f8faff] border border-[#dfe6f0] flex items-center gap-3 text-[13px] text-[#52657a]">
                           <ShieldCheck className="w-5 h-5 text-[#0667d0] shrink-0" />
@@ -3491,6 +3655,7 @@ export function App() {
                                     <img
                                       src={item.image}
                                       alt={item.name}
+                                      onError={(e) => handleProductImageError(e)}
                                       className={`w-20 h-20 rounded-xl object-cover shrink-0 border ${
                                         theme === "dark"
                                           ? "bg-[#0B0F19] border-white/10"
@@ -5233,6 +5398,7 @@ export function App() {
                               <img
                                 src={ordItem.image}
                                 alt={ordItem.name}
+                                onError={(e) => handleProductImageError(e)}
                                 className="w-12 h-12 rounded-xl object-cover bg-[#f3f7ff] shrink-0"
                               />
                               <div className="flex-1 min-w-0">
@@ -5540,6 +5706,7 @@ export function App() {
                               alt={item.name}
                               loading="lazy"
                               decoding="async"
+                              onError={(e) => handleProductImageError(e)}
                               className="w-9 h-9 rounded-lg object-cover bg-white shrink-0"
                             />
                             <span className="font-semibold text-[#17324d] truncate">
@@ -5699,7 +5866,11 @@ export function App() {
 
         {/* Floating Contact Stack */}
         {currentPage !== "admin" && (
-          <FloatingContact onQuickToast={triggerToast} />
+          <FloatingContact
+            onQuickToast={triggerToast}
+            zaloUrl={storeSettings.zaloUrl}
+            facebookUrl={storeSettings.facebookUrl}
+          />
         )}
 
         {/* Toast Notification */}
