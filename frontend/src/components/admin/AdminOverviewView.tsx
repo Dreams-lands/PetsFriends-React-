@@ -27,6 +27,7 @@ import {
   type AdminSectionId,
 } from '../../data/adminData';
 import { AdminMetricStrip } from './AdminUiPrimitives';
+import { handleProductImageError } from '../../lib/utils';
 
 interface AdminOverviewViewProps {
   products: ProductItem[];
@@ -290,6 +291,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
                   <img
                     src={p.image}
                     alt={p.name}
+                    onError={(e) => handleProductImageError(e)}
                     className="w-10 h-10 rounded-lg object-cover border border-[#dfe6f0] shrink-0"
                   />
                   <div className="min-w-0">

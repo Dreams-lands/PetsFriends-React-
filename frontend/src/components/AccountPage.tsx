@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   User,
   MapPin,
@@ -15,6 +15,7 @@ import {
   ArrowRight,
   Search,
   Sparkles,
+  QrCode,
 } from 'lucide-react';
 import type { ConfirmDialogState } from './ConfirmDialog';
 import type {
@@ -26,6 +27,7 @@ import type {
   ServiceBookingRecord,
 } from '../data/mockData';
 import { formatCurrency, ORDER_STATUS_META } from '../data/mockData';
+import { handleProductImageError } from '../lib/utils';
 
 export type AccountTab =
   | 'profile'
@@ -41,6 +43,7 @@ interface AccountPageProps {
   userEmail: string;
   userPhone: string;
   userGender: string;
+  hasLocalPassword?: boolean;
   activeTab: AccountTab;
   onTabChange: (tab: AccountTab) => void;
   onUpdateProfile: (data: {
@@ -49,6 +52,10 @@ interface AccountPageProps {
     phone: string;
     gender: string;
   }) => void;
+  onChangePassword?: (payload: {
+    currentPassword?: string;
+    newPassword: string;
+  }) => Promise<void>;
   addresses: AddressRecord[];
   onAddAddress: (addr: Omit<AddressRecord, 'id'>) => void;
   onUpdateAddress: (addr: AddressRecord) => void;
@@ -61,6 +68,7 @@ interface AccountPageProps {
   onToggleLike: (id: string) => void;
   onAddToCart: (product: ProductItem, qty?: number) => void;
   onBuyAgain: (order: OrderRecord) => void;
+  onPayOrderQr?: (order: OrderRecord) => void;
   onOpenProduct: (id: string) => void;
   onNavigate: (page: PageId) => void;
   onLogout: () => void;
@@ -72,9 +80,11 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   userEmail,
   userPhone,
   userGender,
+  hasLocalPassword = true,
   activeTab,
   onTabChange,
   onUpdateProfile,
+  onChangePassword,
   addresses,
   onAddAddress,
   onUpdateAddress,
@@ -87,6 +97,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   onToggleLike,
   onAddToCart,
   onBuyAgain,
+  onPayOrderQr,
   onOpenProduct,
   onNavigate,
   onLogout,
@@ -113,10 +124,18 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
   const [passwordFeedback, setPasswordFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
   } | null>(null);
+
+  useEffect(() => {
+    setNameInput(userName);
+    setEmailInput(userEmail);
+    setPhoneInput(userPhone);
+    setGenderInput(userGender);
+  }, [userName, userEmail, userPhone, userGender]);
 
   if (!isLoggedIn) {
     return (
@@ -242,7 +261,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
 
   const handlePasswordSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentPassword || !newPassword || !confirmPassword) {
+    if ((hasLocalPassword && !currentPassword) || !newPassword || !confirmPassword) {
       setPasswordFeedback({
         type: 'error',
         text: 'Vui lòng điền đầy đủ thông tin mật khẩu.',
@@ -264,18 +283,42 @@ export const AccountPage: React.FC<AccountPageProps> = ({
       return;
     }
     onRequestConfirm({
-      title: 'Xác nhận đổi mật khẩu',
-      message: 'Bạn chắc chắn muốn cập nhật mật khẩu mới cho tài khoản PetsFriend ngay bây giờ?',
-      confirmLabel: 'Xác nhận đổi',
+      title: hasLocalPassword ? 'Xác nhận đổi mật khẩu' : 'Xác nhận tạo mật khẩu',
+      message: hasLocalPassword
+        ? 'Bạn chắc chắn muốn cập nhật mật khẩu mới cho tài khoản PetsFriend ngay bây giờ?'
+        : 'Bạn chắc chắn muốn thiết lập mật khẩu đăng nhập cho tài khoản PetsFriend ngay bây giờ?',
+      confirmLabel: 'Xác nhận',
       tone: 'primary',
       onConfirm: () => {
-        setCurrentPassword('');
-        setNewPassword('');
-        setConfirmPassword('');
-        setPasswordFeedback({
-          type: 'success',
-          text: 'Cập nhật mật khẩu tài khoản thành công.',
-        });
+        void (async () => {
+          setIsChangingPassword(true);
+          setPasswordFeedback(null);
+          try {
+            if (onChangePassword) {
+              await onChangePassword({
+                currentPassword: hasLocalPassword ? currentPassword : undefined,
+                newPassword,
+              });
+            }
+            setCurrentPassword('');
+            setNewPassword('');
+            setConfirmPassword('');
+            setPasswordFeedback({
+              type: 'success',
+              text: 'Cập nhật mật khẩu tài khoản thành công.',
+            });
+          } catch (err) {
+            setPasswordFeedback({
+              type: 'error',
+              text:
+                err instanceof Error && err.message
+                  ? err.message
+                  : 'Không thể cập nhật mật khẩu lúc này.',
+            });
+          } finally {
+            setIsChangingPassword(false);
+          }
+        })();
       },
     });
   };
@@ -679,6 +722,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                     [
                       { id: 'all', label: 'Tất cả' },
                       { id: 'pending', label: 'Chờ xác nhận' },
+                      { id: 'confirmed', label: 'Đã xác nhận' },
                       { id: 'shipping', label: 'Đang giao' },
                       { id: 'completed', label: 'Hoàn thành' },
                       { id: 'cancelled', label: 'Đã hủy' },
@@ -752,11 +796,31 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                             {order.createdAt}
                           </span>
                         </div>
-                        <span
-                          className={`px-3 py-1 rounded-full text-xs font-semibold ${statusMeta.badgeClass}`}
-                        >
-                          {statusMeta.label}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {order.paymentStatusLabel && (
+                            <span
+                              className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${
+                                order.paymentStatus === 'paid'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : order.paymentStatus === 'failed'
+                                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                    : 'bg-amber-50 text-amber-700 border-amber-200'
+                              }`}
+                            >
+                              {order.paymentMethod} · {order.paymentStatusLabel}
+                            </span>
+                          )}
+                          {order.customerConfirmed && (
+                            <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              Đã xác nhận Gmail
+                            </span>
+                          )}
+                          <span
+                            className={`px-3 py-1 rounded-full text-xs font-semibold ${statusMeta.badgeClass}`}
+                          >
+                            {statusMeta.label}
+                          </span>
+                        </div>
                       </div>
 
                       <div className="divide-y divide-[#eef2f7]">
@@ -769,6 +833,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                               <img
                                 src={item.image}
                                 alt={item.name}
+                                onError={(e) => handleProductImageError(e)}
                                 className="w-16 h-16 rounded-xl object-cover border border-[#dfe6f0] shrink-0 bg-[#f6f8fb]"
                               />
                               <div className="min-w-0">
@@ -805,6 +870,23 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                               {formatCurrency(order.totalAmount)}
                             </span>
                           </div>
+                          {onPayOrderQr &&
+                            order.status !== 'cancelled' &&
+                            (order.paymentStatus === 'unpaid' ||
+                              order.paymentStatus === 'failed') &&
+                            (order.paymentMethodCode === 'vnpay' ||
+                              order.paymentMethodCode === 'momo' ||
+                              order.paymentMethod.toLowerCase().includes('vnpay') ||
+                              order.paymentMethod.toLowerCase().includes('momo')) && (
+                              <button
+                                type="button"
+                                onClick={() => onPayOrderQr(order)}
+                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0667d0] hover:bg-[#0558b5] text-white text-xs sm:text-sm font-semibold transition cursor-pointer"
+                              >
+                                <QrCode className="w-4 h-4" />
+                                <span>Quét QR thanh toán</span>
+                              </button>
+                            )}
                           <button
                             type="button"
                             onClick={() => onBuyAgain(order)}
@@ -942,12 +1024,13 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenProduct(product.id)}
-                        className="aspect-square bg-[#f6f8fb] overflow-hidden cursor-pointer"
+                        className="aspect-square bg-white border-b border-[#eef2f7] p-3 overflow-hidden cursor-pointer"
                       >
                         <img
                           src={product.image}
                           alt={product.name}
-                          className="w-full h-full object-cover hover:scale-105 transition duration-300"
+                          onError={(e) => handleProductImageError(e)}
+                          className="w-full h-full object-contain hover:scale-105 transition duration-300"
                         />
                       </button>
                       <div className="p-4 flex-1 flex flex-col">
@@ -999,7 +1082,9 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   Đổi mật khẩu
                 </h1>
                 <p className="text-sm text-[#52657a] mt-1">
-                  Để bảo mật tài khoản, vui lòng không chia sẻ mật khẩu cho người khác.
+                  {hasLocalPassword
+                    ? 'Để bảo mật tài khoản, vui lòng không chia sẻ mật khẩu cho người khác.'
+                    : 'Tài khoản đăng nhập qua Google/Facebook chưa có mật khẩu riêng. Thiết lập mật khẩu để đăng nhập trực tiếp bằng Email.'}
                 </p>
               </div>
 
@@ -1007,18 +1092,20 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                 onSubmit={handlePasswordSubmit}
                 className="max-w-md space-y-4"
               >
-                <div>
-                  <label className="block text-sm font-medium text-[#17324d] mb-1.5">
-                    Mật khẩu hiện tại
-                  </label>
-                  <input
-                    type="password"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#dfe6f0] text-sm focus:outline-none focus:border-[#0667d0]"
-                    placeholder="Nhập mật khẩu hiện tại"
-                  />
-                </div>
+                {hasLocalPassword && (
+                  <div>
+                    <label className="block text-sm font-medium text-[#17324d] mb-1.5">
+                      Mật khẩu hiện tại
+                    </label>
+                    <input
+                      type="password"
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#dfe6f0] text-sm focus:outline-none focus:border-[#0667d0]"
+                      placeholder="Nhập mật khẩu hiện tại"
+                    />
+                  </div>
+                )}
                 <div>
                   <label className="block text-sm font-medium text-[#17324d] mb-1.5">
                     Mật khẩu mới
@@ -1058,9 +1145,14 @@ export const AccountPage: React.FC<AccountPageProps> = ({
 
                 <button
                   type="submit"
-                  className="px-6 py-2.5 rounded-xl bg-[#0667d0] hover:bg-[#0557b3] text-white text-sm font-semibold transition cursor-pointer"
+                  disabled={isChangingPassword}
+                  className="px-6 py-2.5 rounded-xl bg-[#0667d0] hover:bg-[#0557b3] disabled:opacity-60 text-white text-sm font-semibold transition cursor-pointer"
                 >
-                  Xác nhận đổi mật khẩu
+                  {isChangingPassword
+                    ? 'Đang cập nhật...'
+                    : hasLocalPassword
+                      ? 'Xác nhận đổi mật khẩu'
+                      : 'Tạo mật khẩu đăng nhập'}
                 </button>
               </form>
             </div>

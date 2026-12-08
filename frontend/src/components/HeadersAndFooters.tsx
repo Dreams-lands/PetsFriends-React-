@@ -12,7 +12,6 @@ import {
   LogIn,
   ChevronDown,
   LayoutGrid,
-  PackageSearch,
   Menu,
   X,
   Plus,
@@ -36,7 +35,6 @@ interface FullHeaderProps {
   userName: string;
   workspaceRole?: 'admin' | 'staff' | null;
   onLogout: () => void;
-  onOpenOrderLookup?: () => void;
   cartCount: number;
   cartTotal: string;
   theme?: ThemeMode;
@@ -56,16 +54,21 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
   userName,
   workspaceRole = null,
   onLogout,
-  onOpenOrderLookup,
   cartCount,
   cartTotal,
   theme = 'light',
   onToggleTheme,
 }) => {
   const [productMenuOpen, setProductMenuOpen] = useState(false);
+  const [productMenuPinned, setProductMenuPinned] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({});
   const menuRef = useRef<HTMLDivElement>(null);
+
+  const closeProductMenu = () => {
+    setProductMenuOpen(false);
+    setProductMenuPinned(false);
+  };
 
   const toggleSection = (id: string) => {
     setExpandedSections((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -85,12 +88,12 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
   useEffect(() => {
     const handleOutside = (event: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setProductMenuOpen(false);
+        closeProductMenu();
       }
     };
     const handleEsc = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setProductMenuOpen(false);
+        closeProductMenu();
         setMobileDrawerOpen(false);
       }
     };
@@ -108,7 +111,7 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
   };
 
   const handleContactClick = () => {
-    setProductMenuOpen(false);
+    closeProductMenu();
     onNavigate('contact');
   };
 
@@ -303,19 +306,6 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
               </>
             ) : (
               <>
-                {onOpenOrderLookup && (
-                  <button
-                    type="button"
-                    onClick={onOpenOrderLookup}
-                    title="Tra cứu đơn hàng"
-                    aria-label="Tra cứu đơn hàng"
-                    className="py-2 px-2 sm:px-3.5 rounded-xl border border-[#c8ddf8] bg-[#eff5ff] hover:bg-[#e1eeff] text-[#0667d0] text-[12px] sm:text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
-                  >
-                    <PackageSearch className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span className="hidden xl:inline">Tra cứu đơn hàng</span>
-                    <span className="hidden sm:inline xl:hidden">Tra cứu</span>
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => onNavigate('login')}
@@ -340,18 +330,29 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
       {/* 3. Navigation Bar with Cohesive Category Dropdown Trigger (Desktop only) */}
       <nav className="hidden lg:block w-full h-11 bg-[#0667d0] text-white relative z-30" aria-label="Điều hướng chính">
         <div className="max-w-[1320px] mx-auto h-full px-1 sm:px-8 lg:px-12 flex items-center justify-between gap-0.5 sm:gap-4">
-          <div className="flex items-center gap-0.5 sm:gap-2 text-[10.5px] xs:text-[11px] sm:text-[13px] h-full min-w-0 overflow-x-auto no-scrollbar py-0.5">
+          <div className="flex items-center gap-0.5 sm:gap-2 text-[10.5px] xs:text-[11px] sm:text-[13px] h-full min-w-0 overflow-visible py-0.5">
             <div
               ref={menuRef}
-              className="sm:relative h-full flex items-center shrink-0"
+              className="relative h-full flex items-center shrink-0"
               onMouseEnter={() => setProductMenuOpen(true)}
-              onMouseLeave={() => setProductMenuOpen(false)}
+              onMouseLeave={() => {
+                if (!productMenuPinned) setProductMenuOpen(false);
+              }}
             >
               <button
                 type="button"
                 aria-expanded={productMenuOpen}
                 aria-haspopup="menu"
-                onClick={() => setProductMenuOpen((prev) => !prev)}
+                onClick={() => {
+                  if (!productMenuOpen) {
+                    setProductMenuOpen(true);
+                    setProductMenuPinned(true);
+                  } else if (!productMenuPinned) {
+                    setProductMenuPinned(true);
+                  } else {
+                    closeProductMenu();
+                  }
+                }}
                 className="h-8 px-1.5 sm:px-3.5 rounded-lg bg-[#044d9e] hover:bg-[#04428a] border border-white/20 text-white font-bold inline-flex items-center justify-between gap-1 sm:gap-2 cursor-pointer whitespace-nowrap transition-colors"
               >
                 <span className="inline-flex items-center gap-1 sm:gap-2">
@@ -378,11 +379,11 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
                       roleMode="menuitem"
                       onSelectCategory={(cat) => {
                         onSelectCategory(cat);
-                        setProductMenuOpen(false);
+                        closeProductMenu();
                       }}
                       onSelectPetAudience={(pet) => {
                         onSelectPetAudience?.(pet);
-                        setProductMenuOpen(false);
+                        closeProductMenu();
                       }}
                     />
                   </div>
@@ -392,7 +393,7 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
 
             <button
               onClick={() => {
-                setProductMenuOpen(false);
+                closeProductMenu();
                 onNavigate('home');
               }}
               className={`px-1 sm:px-3 py-1.5 rounded-md font-semibold cursor-pointer whitespace-nowrap shrink-0 transition ${
@@ -404,7 +405,7 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
 
             <button
               onClick={() => {
-                setProductMenuOpen(false);
+                closeProductMenu();
                 onNavigate('promotions');
               }}
               className={`px-1 sm:px-3 py-1.5 rounded-md font-semibold cursor-pointer whitespace-nowrap shrink-0 transition ${
@@ -416,7 +417,7 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
 
             <button
               onClick={() => {
-                setProductMenuOpen(false);
+                closeProductMenu();
                 onNavigate('service');
               }}
               className={`px-1 sm:px-3 py-1.5 rounded-md font-semibold cursor-pointer whitespace-nowrap shrink-0 transition ${
@@ -601,8 +602,9 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
                     <button
                       type="button"
                       onClick={() => toggleSection('promotions')}
+                      aria-expanded={Boolean(expandedSections['promotions'])}
                       aria-label="Mở rộng mục Khuyến mãi"
-                      className="p-1 text-[#71717a] dark:text-[#a1a1aa] hover:text-[#18181b] dark:hover:text-white cursor-pointer"
+                      className="w-8 h-8 rounded-lg flex items-center justify-center text-[#71717a] dark:text-[#a1a1aa] hover:text-[#18181b] dark:hover:text-white cursor-pointer shrink-0"
                     >
                       {expandedSections['promotions'] ? (
                         <Minus className="w-4 h-4 font-bold" />
@@ -663,8 +665,9 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
                     <button
                       type="button"
                       onClick={() => toggleSection('service')}
+                      aria-expanded={Boolean(expandedSections['service'])}
                       aria-label="Mở rộng mục Dịch vụ chăm sóc"
-                      className="p-1 text-[#71717a] dark:text-[#a1a1aa] hover:text-[#18181b] dark:hover:text-white cursor-pointer"
+                      className="w-8 h-8 rounded-lg flex items-center justify-center text-[#71717a] dark:text-[#a1a1aa] hover:text-[#18181b] dark:hover:text-white cursor-pointer shrink-0"
                     >
                       {expandedSections['service'] ? (
                         <Minus className="w-4 h-4 font-bold" />
@@ -745,8 +748,9 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
                     <button
                       type="button"
                       onClick={() => toggleSection('news')}
+                      aria-expanded={Boolean(expandedSections['news'])}
                       aria-label="Mở rộng mục Tin tức"
-                      className="p-1 text-[#71717a] dark:text-[#a1a1aa] hover:text-[#18181b] dark:hover:text-white cursor-pointer"
+                      className="w-8 h-8 rounded-lg flex items-center justify-center text-[#71717a] dark:text-[#a1a1aa] hover:text-[#18181b] dark:hover:text-white cursor-pointer shrink-0"
                     >
                       {expandedSections['news'] ? (
                         <Minus className="w-4 h-4 font-bold" />
@@ -803,20 +807,6 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
                   <span>Liên hệ</span>
                 </button>
 
-                {/* Tra cứu đơn hàng */}
-                {onOpenOrderLookup && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileDrawerOpen(false);
-                      onOpenOrderLookup();
-                    }}
-                    className="w-full px-4 py-3 text-left text-[14px] font-medium text-[#0667d0] hover:bg-[#eff5ff] dark:hover:bg-[#1e293b] transition flex items-center justify-between cursor-pointer"
-                  >
-                    <span>Tra cứu đơn hàng</span>
-                  </button>
-                )}
-
                 {/* SECTION 2: DANH MỤC SẢN PHẨM */}
                 <div className="bg-[#eff5ff] dark:bg-[#1e293b] text-[#0667d0] dark:text-[#60a5fa] text-[11px] font-bold uppercase tracking-wider px-4 py-2 border-y border-[#dfe6f0] dark:border-[#334155]">
                   DANH MỤC SẢN PHẨM
@@ -824,40 +814,32 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
 
                 {/* Chó cưng (+) */}
                 <div>
-                  <div className="flex items-center justify-between px-4 py-3 hover:bg-[#fafafa] dark:hover:bg-[#27272a] transition">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileDrawerOpen(false);
-                        onSelectPetAudience?.('dog');
-                        onNavigate('search');
-                      }}
-                      className="flex-1 text-left text-[14px] font-medium hover:text-[#0667d0] cursor-pointer"
-                    >
-                      Chó cưng
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => toggleSection('dog')}
-                      aria-label="Mở rộng mục Chó cưng"
-                      className="p-1 text-[#71717a] dark:text-[#a1a1aa] hover:text-[#18181b] dark:hover:text-white cursor-pointer"
-                    >
+                  <button
+                    type="button"
+                    onClick={() => toggleSection('dog')}
+                    aria-expanded={Boolean(expandedSections['dog'])}
+                    className="w-full flex items-center justify-between px-4 py-3 text-left text-[14px] font-medium hover:text-[#0667d0] hover:bg-[#fafafa] dark:hover:bg-[#27272a] transition cursor-pointer"
+                  >
+                    <span>Chó cưng</span>
+                    <span className="p-1 text-[#71717a] dark:text-[#a1a1aa]" aria-hidden="true">
                       {expandedSections['dog'] ? (
                         <Minus className="w-4 h-4 font-bold" />
                       ) : (
                         <Plus className="w-4 h-4 font-bold" />
                       )}
-                    </button>
-                  </div>
+                    </span>
+                  </button>
                   {expandedSections['dog'] && (
                     <div className="bg-[#fcfcfd] dark:bg-[#1e1e24] pl-7 pr-4 py-1.5 space-y-2 border-t border-[#f4f4f5] dark:border-[#27272a] text-[13px] text-[#52525b] dark:text-[#d4d4d8]">
                       <button
                         type="button"
                         onClick={() => {
                           setMobileDrawerOpen(false);
-                          onSelectPetAudience?.('dog');
-                          onSelectCategory('all');
-                          onNavigate('search');
+                          if (onSelectPetAudience) {
+                            onSelectPetAudience('dog');
+                          } else {
+                            onSelectCategory('all');
+                          }
                         }}
                         className="w-full text-left py-1 hover:text-[#0667d0] cursor-pointer block"
                       >
@@ -867,9 +849,7 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
                         type="button"
                         onClick={() => {
                           setMobileDrawerOpen(false);
-                          onSelectPetAudience?.('dog');
                           onSelectCategory('food');
-                          onNavigate('search');
                         }}
                         className="w-full text-left py-1 hover:text-[#0667d0] cursor-pointer block"
                       >
@@ -879,9 +859,7 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
                         type="button"
                         onClick={() => {
                           setMobileDrawerOpen(false);
-                          onSelectPetAudience?.('dog');
                           onSelectCategory('bed');
-                          onNavigate('search');
                         }}
                         className="w-full text-left py-1 hover:text-[#0667d0] cursor-pointer block"
                       >
@@ -891,9 +869,7 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
                         type="button"
                         onClick={() => {
                           setMobileDrawerOpen(false);
-                          onSelectPetAudience?.('dog');
                           onSelectCategory('backpack');
-                          onNavigate('search');
                         }}
                         className="w-full text-left py-1 hover:text-[#0667d0] cursor-pointer block"
                       >
@@ -903,9 +879,7 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
                         type="button"
                         onClick={() => {
                           setMobileDrawerOpen(false);
-                          onSelectPetAudience?.('dog');
                           onSelectCategory('hygiene');
-                          onNavigate('search');
                         }}
                         className="w-full text-left py-1 hover:text-[#0667d0] cursor-pointer block"
                       >
@@ -917,40 +891,32 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
 
                 {/* Mèo cưng (+) */}
                 <div>
-                  <div className="flex items-center justify-between px-4 py-3 hover:bg-[#fafafa] dark:hover:bg-[#27272a] transition">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileDrawerOpen(false);
-                        onSelectPetAudience?.('cat');
-                        onNavigate('search');
-                      }}
-                      className="flex-1 text-left text-[14px] font-medium hover:text-[#0667d0] cursor-pointer"
-                    >
-                      Mèo cưng
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => toggleSection('cat')}
-                      aria-label="Mở rộng mục Mèo cưng"
-                      className="p-1 text-[#71717a] dark:text-[#a1a1aa] hover:text-[#18181b] dark:hover:text-white cursor-pointer"
-                    >
+                  <button
+                    type="button"
+                    onClick={() => toggleSection('cat')}
+                    aria-expanded={Boolean(expandedSections['cat'])}
+                    className="w-full flex items-center justify-between px-4 py-3 text-left text-[14px] font-medium hover:text-[#0667d0] hover:bg-[#fafafa] dark:hover:bg-[#27272a] transition cursor-pointer"
+                  >
+                    <span>Mèo cưng</span>
+                    <span className="p-1 text-[#71717a] dark:text-[#a1a1aa]" aria-hidden="true">
                       {expandedSections['cat'] ? (
                         <Minus className="w-4 h-4 font-bold" />
                       ) : (
                         <Plus className="w-4 h-4 font-bold" />
                       )}
-                    </button>
-                  </div>
+                    </span>
+                  </button>
                   {expandedSections['cat'] && (
                     <div className="bg-[#fcfcfd] dark:bg-[#1e1e24] pl-7 pr-4 py-1.5 space-y-2 border-t border-[#f4f4f5] dark:border-[#27272a] text-[13px] text-[#52525b] dark:text-[#d4d4d8]">
                       <button
                         type="button"
                         onClick={() => {
                           setMobileDrawerOpen(false);
-                          onSelectPetAudience?.('cat');
-                          onSelectCategory('all');
-                          onNavigate('search');
+                          if (onSelectPetAudience) {
+                            onSelectPetAudience('cat');
+                          } else {
+                            onSelectCategory('all');
+                          }
                         }}
                         className="w-full text-left py-1 hover:text-[#0667d0] cursor-pointer block"
                       >
@@ -960,9 +926,7 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
                         type="button"
                         onClick={() => {
                           setMobileDrawerOpen(false);
-                          onSelectPetAudience?.('cat');
                           onSelectCategory('food');
-                          onNavigate('search');
                         }}
                         className="w-full text-left py-1 hover:text-[#0667d0] cursor-pointer block"
                       >
@@ -972,9 +936,7 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
                         type="button"
                         onClick={() => {
                           setMobileDrawerOpen(false);
-                          onSelectPetAudience?.('cat');
                           onSelectCategory('backpack');
-                          onNavigate('search');
                         }}
                         className="w-full text-left py-1 hover:text-[#0667d0] cursor-pointer block"
                       >
@@ -984,9 +946,7 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
                         type="button"
                         onClick={() => {
                           setMobileDrawerOpen(false);
-                          onSelectPetAudience?.('cat');
                           onSelectCategory('bed');
-                          onNavigate('search');
                         }}
                         className="w-full text-left py-1 hover:text-[#0667d0] cursor-pointer block"
                       >
@@ -998,31 +958,21 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
 
                 {/* Nhà xinh (+) */}
                 <div>
-                  <div className="flex items-center justify-between px-4 py-3 hover:bg-[#fafafa] dark:hover:bg-[#27272a] transition">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileDrawerOpen(false);
-                        onSelectCategory('bed');
-                        onNavigate('search');
-                      }}
-                      className="flex-1 text-left text-[14px] font-medium hover:text-[#0667d0] cursor-pointer"
-                    >
-                      Nhà xinh
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => toggleSection('house')}
-                      aria-label="Mở rộng mục Nhà xinh"
-                      className="p-1 text-[#71717a] dark:text-[#a1a1aa] hover:text-[#18181b] dark:hover:text-white cursor-pointer"
-                    >
+                  <button
+                    type="button"
+                    onClick={() => toggleSection('house')}
+                    aria-expanded={Boolean(expandedSections['house'])}
+                    className="w-full flex items-center justify-between px-4 py-3 text-left text-[14px] font-medium hover:text-[#0667d0] hover:bg-[#fafafa] dark:hover:bg-[#27272a] transition cursor-pointer"
+                  >
+                    <span>Nhà xinh</span>
+                    <span className="p-1 text-[#71717a] dark:text-[#a1a1aa]" aria-hidden="true">
                       {expandedSections['house'] ? (
                         <Minus className="w-4 h-4 font-bold" />
                       ) : (
                         <Plus className="w-4 h-4 font-bold" />
                       )}
-                    </button>
-                  </div>
+                    </span>
+                  </button>
                   {expandedSections['house'] && (
                     <div className="bg-[#fcfcfd] dark:bg-[#1e1e24] pl-7 pr-4 py-1.5 space-y-2 border-t border-[#f4f4f5] dark:border-[#27272a] text-[13px] text-[#52525b] dark:text-[#d4d4d8]">
                       <button
@@ -1030,7 +980,6 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
                         onClick={() => {
                           setMobileDrawerOpen(false);
                           onSelectCategory('bed');
-                          onNavigate('search');
                         }}
                         className="w-full text-left py-1 hover:text-[#0667d0] cursor-pointer block"
                       >
@@ -1041,7 +990,6 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
                         onClick={() => {
                           setMobileDrawerOpen(false);
                           onSelectCategory('bed');
-                          onNavigate('search');
                         }}
                         className="w-full text-left py-1 hover:text-[#0667d0] cursor-pointer block"
                       >
@@ -1052,7 +1000,6 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
                         onClick={() => {
                           setMobileDrawerOpen(false);
                           onSelectCategory('bed');
-                          onNavigate('search');
                         }}
                         className="w-full text-left py-1 hover:text-[#0667d0] cursor-pointer block"
                       >
@@ -1063,7 +1010,6 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
                         onClick={() => {
                           setMobileDrawerOpen(false);
                           onSelectCategory('backpack');
-                          onNavigate('search');
                         }}
                         className="w-full text-left py-1 hover:text-[#0667d0] cursor-pointer block"
                       >
@@ -1075,31 +1021,21 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
 
                 {/* Làm đẹp (+) */}
                 <div>
-                  <div className="flex items-center justify-between px-4 py-3 hover:bg-[#fafafa] dark:hover:bg-[#27272a] transition">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileDrawerOpen(false);
-                        onSelectCategory('hygiene');
-                        onNavigate('search');
-                      }}
-                      className="flex-1 text-left text-[14px] font-medium hover:text-[#0667d0] cursor-pointer"
-                    >
-                      Làm đẹp
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => toggleSection('beauty')}
-                      aria-label="Mở rộng mục Làm đẹp"
-                      className="p-1 text-[#71717a] dark:text-[#a1a1aa] hover:text-[#18181b] dark:hover:text-white cursor-pointer"
-                    >
+                  <button
+                    type="button"
+                    onClick={() => toggleSection('beauty')}
+                    aria-expanded={Boolean(expandedSections['beauty'])}
+                    className="w-full flex items-center justify-between px-4 py-3 text-left text-[14px] font-medium hover:text-[#0667d0] hover:bg-[#fafafa] dark:hover:bg-[#27272a] transition cursor-pointer"
+                  >
+                    <span>Làm đẹp</span>
+                    <span className="p-1 text-[#71717a] dark:text-[#a1a1aa]" aria-hidden="true">
                       {expandedSections['beauty'] ? (
                         <Minus className="w-4 h-4 font-bold" />
                       ) : (
                         <Plus className="w-4 h-4 font-bold" />
                       )}
-                    </button>
-                  </div>
+                    </span>
+                  </button>
                   {expandedSections['beauty'] && (
                     <div className="bg-[#fcfcfd] dark:bg-[#1e1e24] pl-7 pr-4 py-1.5 space-y-2 border-t border-[#f4f4f5] dark:border-[#27272a] text-[13px] text-[#52525b] dark:text-[#d4d4d8]">
                       <button
@@ -1107,7 +1043,6 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
                         onClick={() => {
                           setMobileDrawerOpen(false);
                           onSelectCategory('hygiene');
-                          onNavigate('search');
                         }}
                         className="w-full text-left py-1 hover:text-[#0667d0] cursor-pointer block"
                       >
@@ -1118,7 +1053,6 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
                         onClick={() => {
                           setMobileDrawerOpen(false);
                           onSelectCategory('hygiene');
-                          onNavigate('search');
                         }}
                         className="w-full text-left py-1 hover:text-[#0667d0] cursor-pointer block"
                       >
@@ -1129,7 +1063,6 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
                         onClick={() => {
                           setMobileDrawerOpen(false);
                           onSelectCategory('hygiene');
-                          onNavigate('search');
                         }}
                         className="w-full text-left py-1 hover:text-[#0667d0] cursor-pointer block"
                       >
@@ -1141,31 +1074,21 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
 
                 {/* Tủ thuốc (+) */}
                 <div>
-                  <div className="flex items-center justify-between px-4 py-3 hover:bg-[#fafafa] dark:hover:bg-[#27272a] transition">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileDrawerOpen(false);
-                        onSelectCategory('hygiene');
-                        onNavigate('search');
-                      }}
-                      className="flex-1 text-left text-[14px] font-medium hover:text-[#0667d0] cursor-pointer"
-                    >
-                      Tủ thuốc
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => toggleSection('meds')}
-                      aria-label="Mở rộng mục Tủ thuốc"
-                      className="p-1 text-[#71717a] dark:text-[#a1a1aa] hover:text-[#18181b] dark:hover:text-white cursor-pointer"
-                    >
+                  <button
+                    type="button"
+                    onClick={() => toggleSection('meds')}
+                    aria-expanded={Boolean(expandedSections['meds'])}
+                    className="w-full flex items-center justify-between px-4 py-3 text-left text-[14px] font-medium hover:text-[#0667d0] hover:bg-[#fafafa] dark:hover:bg-[#27272a] transition cursor-pointer"
+                  >
+                    <span>Tủ thuốc</span>
+                    <span className="p-1 text-[#71717a] dark:text-[#a1a1aa]" aria-hidden="true">
                       {expandedSections['meds'] ? (
                         <Minus className="w-4 h-4 font-bold" />
                       ) : (
                         <Plus className="w-4 h-4 font-bold" />
                       )}
-                    </button>
-                  </div>
+                    </span>
+                  </button>
                   {expandedSections['meds'] && (
                     <div className="bg-[#fcfcfd] dark:bg-[#1e1e24] pl-7 pr-4 py-1.5 space-y-2 border-t border-[#f4f4f5] dark:border-[#27272a] text-[13px] text-[#52525b] dark:text-[#d4d4d8]">
                       <button
@@ -1173,7 +1096,6 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
                         onClick={() => {
                           setMobileDrawerOpen(false);
                           onSelectCategory('hygiene');
-                          onNavigate('search');
                         }}
                         className="w-full text-left py-1 hover:text-[#0667d0] cursor-pointer block"
                       >
@@ -1184,7 +1106,6 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
                         onClick={() => {
                           setMobileDrawerOpen(false);
                           onSelectCategory('hygiene');
-                          onNavigate('search');
                         }}
                         className="w-full text-left py-1 hover:text-[#0667d0] cursor-pointer block"
                       >
@@ -1195,7 +1116,6 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
                         onClick={() => {
                           setMobileDrawerOpen(false);
                           onSelectCategory('hygiene');
-                          onNavigate('search');
                         }}
                         className="w-full text-left py-1 hover:text-[#0667d0] cursor-pointer block"
                       >
@@ -1206,7 +1126,6 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
                         onClick={() => {
                           setMobileDrawerOpen(false);
                           onSelectCategory('hygiene');
-                          onNavigate('search');
                         }}
                         className="w-full text-left py-1 hover:text-[#0667d0] cursor-pointer block"
                       >
@@ -1229,7 +1148,14 @@ export const PetHubFooter: React.FC<{
   onSelectCategory: (cat: 'all' | ProductCategory) => void;
   isLoggedIn: boolean;
   onQuickToast?: (msg: string) => void;
-}> = ({ onNavigate, onSelectCategory, isLoggedIn, onQuickToast }) => {
+  onRequestNewsletterRegister?: (email: string) => void;
+}> = ({
+  onNavigate,
+  onSelectCategory,
+  isLoggedIn,
+  onQuickToast,
+  onRequestNewsletterRegister,
+}) => {
   return (
     <footer id="contact-footer" className="w-full bg-white mt-12">
       {/* Newsletter Banner */}
@@ -1239,7 +1165,7 @@ export const PetHubFooter: React.FC<{
             <div className="w-11 h-11 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
               <Mail className="w-5 h-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h2 className="text-[18px] lg:text-[20px] font-bold leading-snug">
                 Nhận đặc quyền hội viên &amp; cẩm nang chăm sóc thú cưng.
               </h2>
@@ -1252,8 +1178,14 @@ export const PetHubFooter: React.FC<{
           <form
             onSubmit={(e) => {
               e.preventDefault();
+              const input = e.currentTarget.querySelector(
+                'input[type="email"]',
+              ) as HTMLInputElement | null;
+              const email = input?.value.trim() || '';
               if (isLoggedIn) {
                 onQuickToast?.('Đã đăng ký nhận bản tin hội viên PetsFriend.');
+              } else if (onRequestNewsletterRegister) {
+                onRequestNewsletterRegister(email);
               } else {
                 onNavigate('register');
               }
@@ -1278,7 +1210,7 @@ export const PetHubFooter: React.FC<{
       {/* Main 4-Column Footer */}
       <div className="max-w-[1320px] mx-auto px-5 sm:px-8 lg:px-12 py-12 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10 border-b border-[#dfe6f0]">
         <div>
-          <div className="flex items-center gap-2 mb-3">
+          <div className="flex flex-wrap items-center gap-2 mb-3">
             <PawPrint className="w-5 h-5 text-[#c2410c]" />
             <span className="text-[24px] font-extrabold text-[#0667d0] leading-none">PetsFriend</span>
           </div>
@@ -1371,7 +1303,7 @@ export const PetHubFooter: React.FC<{
           <h3 className="text-[13px] font-bold text-[#17324d] uppercase tracking-wider mb-4">
             Thanh toán an toàn
           </h3>
-          <div className="flex items-center gap-2 mb-3">
+          <div className="flex flex-wrap items-center gap-2 mb-3">
             <span className="px-3 py-1.5 rounded-lg border border-[#dfe6f0] text-[12px] font-bold text-[#0667d0]">
               VNPay
             </span>
@@ -1414,7 +1346,7 @@ export const CompactHeader: React.FC<{
 }> = ({ onNavigate, theme = 'light', onToggleTheme }) => {
   return (
     <header className="w-full bg-white border-b border-[#dfe6f0]">
-      <div className="w-full h-8 bg-[#0667d0] text-white flex items-center justify-center text-[12px] font-medium">
+      <div className="w-full h-8 bg-[#0667d0] text-white flex items-center justify-center px-3 text-center text-[12px] font-medium">
         Chăm sóc đúng cách. An tâm mỗi ngày.
       </div>
 
@@ -1463,7 +1395,7 @@ export const CompactHeader: React.FC<{
           <button
             onClick={() => onNavigate('cart')}
             aria-label="Giỏ hàng"
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#eff5ff] text-[#0667d0] font-bold text-[12px] sm:text-[13px] cursor-pointer hover:bg-[#dfeafb] transition-colors"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#eff5ff] text-[#0667d0] font-bold text-[12px] sm:text-[13px] cursor-pointer hover:bg-[#e1eeff] transition-colors"
           >
             <ShoppingCart className="w-4 h-4 shrink-0" />
             <span className="hidden xs:inline sm:inline">Giỏ hàng</span>
@@ -1493,7 +1425,7 @@ export const CompactFooter: React.FC<{ onNavigate: (p: PageId) => void }> = ({ o
 
       <div className="max-w-[1320px] mx-auto py-5 px-5 sm:px-8 lg:px-12 flex flex-col sm:flex-row items-center justify-between text-[12px] text-[#52657a] gap-2">
         <span>© 2026 PetsFriend Việt Nam.</span>
-        <div className="flex items-center gap-6">
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 sm:gap-6">
           <button onClick={() => onNavigate('home')} className="hover:text-[#0667d0] cursor-pointer">
             Trang chủ
           </button>

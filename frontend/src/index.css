@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @layer base {
   :root {
@@ -34,6 +35,7 @@
     margin: 0;
     background-color: #ffffff;
     color: var(--ph-ink);
+    overflow-x: clip;
   }
 
   html[data-theme="dark"],
@@ -180,7 +182,8 @@
  * Apple Obsidian Dark Mode (Neutral charcoal — zero AI-slop neon/purple)
  * Applies consistently across Storefront (/), Admin (#/admin), & Staff (#/staff)
  * ========================================================================== */
-html[data-theme="dark"] .ph-theme-scope {
+html[data-theme="dark"] .ph-theme-scope,
+html[data-theme="dark"] .ph-theme-scope .ph-admin-canvas {
   background-color: #0b0b0d;
   color: #f4f4f6;
 }
@@ -234,8 +237,8 @@ html[data-theme="dark"] .ph-theme-scope :is(
   .bg-white,
   .bg-white\/95,
   .bg-\[\#ffffff\],
-  .bg-\[\#f8fafc\],
   .bg-\[\#fcfdff\],
+  .focus\:bg-white:focus,
   .focus-within\:bg-white:focus-within
 ) {
   background-color: #141417;
@@ -244,9 +247,12 @@ html[data-theme="dark"] .ph-theme-scope :is(
 html[data-theme="dark"] .ph-theme-scope :is(
   .bg-\[\#f8faff\],
   .bg-\[\#f8fbff\],
+  .bg-\[\#f8fafd\],
+  .bg-\[\#f8fafc\],
   .bg-\[\#f6f8fb\],
   .bg-\[\#f9fafb\],
-  .bg-\[\#f3f7ff\]
+  .bg-\[\#f3f7ff\],
+  .bg-\[\#fcfcfd\]
 ) {
   background-color: #1c1c20;
 }
@@ -259,6 +265,10 @@ html[data-theme="dark"] .ph-theme-scope :is(
   background-color: #1c222b;
 }
 
+html[data-theme="dark"] .ph-theme-scope .bg-\[\#eff5ff\]\/55 {
+  background-color: rgba(76, 154, 255, 0.14);
+}
+
 html[data-theme="dark"] .ph-theme-scope :is(
   .bg-\[\#fff2e9\],
   .bg-\[\#fff7f0\],
@@ -269,6 +279,10 @@ html[data-theme="dark"] .ph-theme-scope :is(
   background-color: #241b15;
 }
 
+html[data-theme="dark"] .ph-theme-scope .bg-\[\#fdf2f8\] {
+  background-color: #261822;
+}
+
 html[data-theme="dark"] .ph-theme-scope :is(
   .bg-emerald-50
 ) {
@@ -276,23 +290,44 @@ html[data-theme="dark"] .ph-theme-scope :is(
 }
 
 html[data-theme="dark"] .ph-theme-scope :is(
+  .bg-red-50,
   .bg-rose-50,
-  .bg-rose-50\/40
+  .bg-rose-50\/40,
+  .bg-rose-50\/60
 ) {
   background-color: #271519;
 }
 
 html[data-theme="dark"] .ph-theme-scope :is(
-  .bg-slate-100
+  .bg-slate-100,
+  .bg-\[\#eef2f7\],
+  .bg-\[\#dfe6f0\]
 ) {
   background-color: #232329;
 }
 
+html[data-theme="dark"] .ph-theme-scope .bg-\[\#17324d\] {
+  background-color: #232329;
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .ph-theme-scope .bg-\[\#17324d\]\/40 {
+  background-color: rgba(255, 255, 255, 0.28);
+}
+
+html[data-theme="dark"] .ph-theme-scope .hover\:bg-\[\#17324d\]\/65:hover {
+  background-color: rgba(255, 255, 255, 0.5);
+}
+
 html[data-theme="dark"] .ph-theme-scope :is(
+  .hover\:bg-white:hover,
   .hover\:bg-\[\#f8faff\]:hover,
+  .hover\:bg-\[\#f8faff\]\/60:hover,
+  .hover\:bg-\[\#f8faff\]\/70:hover,
   .hover\:bg-\[\#f6f8fb\]:hover,
+  .hover\:bg-\[\#f5f9ff\]:hover,
   .hover\:bg-\[\#f3f7ff\]:hover,
-  .hover\:bg-\[\#f8faff\]\/70:hover
+  .hover\:bg-\[\#fafafa\]:hover
 ) {
   background-color: #232329;
 }
@@ -302,37 +337,99 @@ html[data-theme="dark"] .ph-theme-scope :is(
   .hover\:bg-\[\#e1eeff\]:hover,
   .hover\:bg-\[\#e5eeff\]:hover,
   .hover\:bg-\[\#e3edff\]:hover,
-  .hover\:bg-\[\#eef2f7\]:hover
+  .hover\:bg-\[\#eef2f7\]:hover,
+  .hover\:bg-\[\#dbeafe\]:hover
 ) {
   background-color: #242b36;
 }
 
 html[data-theme="dark"] .ph-theme-scope :is(
+  .hover\:bg-red-50:hover,
+  .hover\:bg-rose-50:hover,
+  .hover\:bg-rose-100\/70:hover
+) {
+  background-color: #2e171c;
+}
+
+html[data-theme="dark"] .ph-theme-scope :is(
   .border-\[\#dfe6f0\],
+  .border-\[\#dfe6f0\]\/70,
   .border-\[\#eef2f7\],
   .border-\[\#e7edf6\],
   .border-\[\#c8ddf8\],
+  .border-\[\#c7dcff\],
   .border-\[\#b9d7ff\],
-  .border-\[\#93c5fd\],
   .border-\[\#ffe4d6\],
   .border-\[\#ffddc7\],
   .border-\[\#e2e8f0\],
+  .border-\[\#cbd5e1\],
+  .border-\[\#f4f4f5\],
   .border-slate-200,
   .border-amber-200,
-  .border-emerald-200,
-  .border-rose-200
+  .border-emerald-200
 ) {
   border-color: rgba(255, 255, 255, 0.11);
 }
 
-html[data-theme="dark"] .ph-theme-scope .divide-\[\#eef2f7\] > :not(:last-child) {
+@media (min-width: 768px) {
+  html[data-theme="dark"] .ph-theme-scope .md\:border-\[\#eef2f7\] {
+    border-color: rgba(255, 255, 255, 0.11);
+  }
+}
+
+@media (min-width: 1024px) {
+  html[data-theme="dark"] .ph-theme-scope .lg\:border-\[\#eef2f7\] {
+    border-color: rgba(255, 255, 255, 0.11);
+  }
+}
+
+html[data-theme="dark"] .ph-theme-scope :is(
+  .border-\[\#93c5fd\],
+  .border-\[\#9ec5f8\],
+  .hover\:border-\[\#93c5fd\]:hover
+) {
+  border-color: rgba(76, 154, 255, 0.42);
+}
+
+html[data-theme="dark"] .ph-theme-scope .border-l-\[\#0667d0\] {
+  border-left-color: #4c9aff;
+}
+
+html[data-theme="dark"] .ph-theme-scope .border-\[\#fdba74\] {
+  border-color: rgba(229, 131, 75, 0.45);
+}
+
+html[data-theme="dark"] .ph-theme-scope .border-\[\#f5c2df\] {
+  border-color: rgba(244, 114, 182, 0.3);
+}
+
+html[data-theme="dark"] .ph-theme-scope :is(
+  .border-red-200,
+  .border-rose-200,
+  .border-rose-200\/80,
+  .hover\:border-red-200:hover,
+  .hover\:border-rose-300:hover
+) {
+  border-color: rgba(251, 113, 133, 0.3);
+}
+
+html[data-theme="dark"] .ph-theme-scope .border-white {
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+html[data-theme="dark"] .ph-theme-scope :is(
+  .divide-\[\#eef2f7\],
+  .divide-\[\#dfe6f0\],
+  .divide-\[\#f4f4f5\]
+) > :not(:last-child) {
   border-color: rgba(255, 255, 255, 0.09);
 }
 
 html[data-theme="dark"] .ph-theme-scope :is(
   .text-\[\#17324d\],
   .text-\[\#0f172a\],
-  .text-slate-900
+  .text-slate-900,
+  .hover\:text-\[\#17324d\]:hover
 ) {
   color: #f4f4f6;
 }
@@ -341,24 +438,45 @@ html[data-theme="dark"] .ph-theme-scope :is(
   .text-\[\#52657a\],
   .text-\[\#354c63\],
   .text-\[\#334155\],
+  .text-\[\#64748b\],
+  .text-\[\#94a3b8\],
   .text-slate-600
 ) {
   color: #a1a1aa;
 }
 
-html[data-theme="dark"] .ph-theme-scope .text-\[\#0667d0\] {
+html[data-theme="dark"] .ph-theme-scope .text-\[\#cbd5e1\] {
+  color: #52525b;
+}
+
+html[data-theme="dark"] .ph-theme-scope .text-\[\#dfe6f0\] {
+  color: #3f3f46;
+}
+
+html[data-theme="dark"] .ph-theme-scope :is(
+  .text-\[\#0667d0\],
+  .text-\[\#005baa\],
+  .hover\:text-\[\#0667d0\]:hover,
+  .group:hover .group-hover\:text-\[\#0667d0\]
+) {
   color: #4c9aff;
 }
 
 html[data-theme="dark"] .ph-theme-scope :is(
   .text-\[\#c2410c\],
   .text-\[\#9a3412\],
-  .text-amber-700
+  .text-amber-700,
+  .hover\:text-\[\#c2410c\]:hover
 ) {
   color: #e5834b;
 }
 
+html[data-theme="dark"] .ph-theme-scope .fill-\[\#c2410c\] {
+  fill: #e5834b;
+}
+
 html[data-theme="dark"] .ph-theme-scope :is(
+  .text-emerald-600,
   .text-emerald-700,
   .text-emerald-800,
   .text-emerald-900
@@ -366,11 +484,29 @@ html[data-theme="dark"] .ph-theme-scope :is(
   color: #4ade80;
 }
 
-html[data-theme="dark"] .ph-theme-scope .text-rose-700 {
+html[data-theme="dark"] .ph-theme-scope :is(
+  .text-red-700,
+  .text-rose-700
+) {
+  color: #fda4af;
+}
+
+html[data-theme="dark"] .ph-theme-scope :is(
+  .text-red-600,
+  .text-red-500,
+  .text-rose-600,
+  .text-\[\#dc2626\],
+  .hover\:text-red-600:hover,
+  .hover\:text-rose-600:hover,
+  .hover\:text-rose-700:hover
+) {
   color: #fb7185;
 }
 
-html[data-theme="dark"] .ph-theme-scope .text-\[\#b7247d\] {
+html[data-theme="dark"] .ph-theme-scope :is(
+  .text-\[\#b7247d\],
+  .text-\[\#a50064\]
+) {
   color: #f472b6;
 }
 
@@ -378,7 +514,6 @@ html[data-theme="dark"] .ph-theme-scope :is(
   .bg-\[\#0667d0\],
   .bg-\[\#c2410c\],
   .bg-\[\#044d9e\],
-  .bg-\[\#17324d\],
   .bg-emerald-600
 ) {
   color: #ffffff;
@@ -399,9 +534,15 @@ html[data-theme="dark"] .ph-theme-scope textarea {
   color: #f4f4f6;
 }
 
+html[data-theme="dark"] .ph-theme-scope option,
+html[data-theme="dark"] .ph-theme-scope optgroup {
+  background-color: #1c1c20;
+  color: #f4f4f6;
+}
+
 html[data-theme="dark"] .ph-theme-scope input::placeholder,
 html[data-theme="dark"] .ph-theme-scope textarea::placeholder {
-  color: #71717a;
+  color: #8a8a95;
 }
 
 /* Recharts readable gridlines, ticks & tooltip in Dark Mode */
@@ -409,7 +550,8 @@ html[data-theme="dark"] .ph-theme-scope .recharts-cartesian-grid line {
   stroke: rgba(255, 255, 255, 0.08);
 }
 
-html[data-theme="dark"] .ph-theme-scope .recharts-cartesian-axis-tick-value {
+html[data-theme="dark"] .ph-theme-scope .recharts-cartesian-axis-tick-value,
+html[data-theme="dark"] .ph-theme-scope .recharts-cartesian-axis-tick-value tspan {
   fill: #a1a1aa;
 }
 
@@ -421,6 +563,14 @@ html[data-theme="dark"] .ph-theme-scope .recharts-default-tooltip {
   background-color: #1c1c20 !important;
   border-color: rgba(255, 255, 255, 0.14) !important;
   color: #f4f4f6 !important;
+}
+
+html[data-theme="dark"] .ph-theme-scope .recharts-tooltip-label {
+  color: #f4f4f6 !important;
+}
+
+html[data-theme="dark"] .ph-theme-scope .recharts-tooltip-item {
+  color: #d4d4d8 !important;
 }
 
 @media (prefers-reduced-transparency: reduce) {

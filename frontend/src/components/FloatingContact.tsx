@@ -1,16 +1,42 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Headphones, X, Send, Sparkles } from 'lucide-react';
+import { Headphones, X, Send, Sparkles, MessageCircle } from 'lucide-react';
 
 interface FloatingContactProps {
   onQuickToast?: (msg: string) => void;
+  zaloUrl?: string;
+  facebookUrl?: string;
 }
 
-const ZALO_PROFILE_URL = 'https://zalo.me/0909686868';
-const FACEBOOK_PROFILE_URL = 'https://www.facebook.com/pethub.vn';
+const DEFAULT_ZALO_URL = 'https://zalo.me/0325856381';
+const DEFAULT_FACEBOOK_URL = 'https://www.facebook.com/pethub.vn';
 
-export const FloatingContact: React.FC<FloatingContactProps> = () => {
+function normalizeZaloUrl(rawUrl?: string): string {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return DEFAULT_ZALO_URL;
+  if (/^[+\d\s.-]{8,16}$/.test(trimmed)) {
+    const digits = trimmed.replace(/[^\d]/g, '');
+    return digits ? `https://zalo.me/${digits}` : DEFAULT_ZALO_URL;
+  }
+  if (/^zalo\.me\//i.test(trimmed)) {
+    return `https://${trimmed}`;
+  }
+  return trimmed;
+}
+
+export const FloatingContact: React.FC<FloatingContactProps> = ({
+  zaloUrl,
+  facebookUrl,
+}) => {
+  const resolvedZaloUrl = normalizeZaloUrl(zaloUrl);
+  const resolvedFacebookUrl = facebookUrl?.trim() || DEFAULT_FACEBOOK_URL;
+  const zaloPhoneMatch = resolvedZaloUrl.match(/zalo\.me\/(\d+)/i);
+  const zaloLabel = zaloPhoneMatch
+    ? `Zalo PetsFriend (${zaloPhoneMatch[1]})`
+    : 'Chat Zalo PetsFriend';
+
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [messages, setMessages] = useState([
@@ -39,7 +65,8 @@ export const FloatingContact: React.FC<FloatingContactProps> = () => {
 
   return (
     <>
-      <div className="fixed right-3.5 bottom-4 sm:right-5 sm:bottom-6 z-40 flex flex-col items-end gap-2.5 sm:gap-3 select-none">
+      {/* Desktop / Tablet Vertical Quick-Contact Stack */}
+      <div className="hidden sm:flex fixed right-5 bottom-[calc(1.5rem+env(safe-area-inset-bottom,0px))] z-40 flex-col items-end gap-3 select-none">
         {/* 1. ZALO (Direct link to Zalo profile) */}
         <div
           className="relative flex items-center"
@@ -53,21 +80,21 @@ export const FloatingContact: React.FC<FloatingContactProps> = () => {
                 animate={{ opacity: 1, x: 0, scale: 1 }}
                 exit={{ opacity: 0, x: 8, scale: 0.94 }}
                 transition={{ duration: 0.18 }}
-                className="mr-3 px-3 py-1.5 rounded-lg bg-[#17324d] text-white text-xs font-semibold shadow-md whitespace-nowrap"
+                className="mr-3 px-3 py-1.5 rounded-lg bg-[#17324d] border border-white/10 text-white text-xs font-semibold shadow-md whitespace-nowrap"
               >
-                Trang Zalo cá nhân
+                {zaloLabel}
               </motion.div>
             )}
           </AnimatePresence>
 
           <motion.a
-            href={ZALO_PROFILE_URL}
+            href={resolvedZaloUrl}
             target="_blank"
             rel="noopener noreferrer"
             whileHover={{ scale: 1.08 }}
             whileTap={{ scale: 0.94 }}
             className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-[#0068FF] text-white flex items-center justify-center shadow-[0_4px_16px_rgba(0,104,255,0.28)] cursor-pointer border-2 border-white"
-            aria-label="Mở trang Zalo cá nhân"
+            aria-label={zaloLabel}
           >
             <span className="font-extrabold text-[12px] sm:text-[13px] tracking-tight leading-none">Zalo</span>
           </motion.a>
@@ -86,7 +113,7 @@ export const FloatingContact: React.FC<FloatingContactProps> = () => {
                 animate={{ opacity: 1, x: 0, scale: 1 }}
                 exit={{ opacity: 0, x: 8, scale: 0.94 }}
                 transition={{ duration: 0.18 }}
-                className="mr-3 px-3 py-1.5 rounded-lg bg-[#17324d] text-white text-xs font-semibold shadow-md whitespace-nowrap"
+                className="mr-3 px-3 py-1.5 rounded-lg bg-[#17324d] border border-white/10 text-white text-xs font-semibold shadow-md whitespace-nowrap"
               >
                 Trang Facebook cá nhân
               </motion.div>
@@ -94,7 +121,7 @@ export const FloatingContact: React.FC<FloatingContactProps> = () => {
           </AnimatePresence>
 
           <motion.a
-            href={FACEBOOK_PROFILE_URL}
+            href={resolvedFacebookUrl}
             target="_blank"
             rel="noopener noreferrer"
             whileHover={{ scale: 1.08 }}
@@ -141,6 +168,88 @@ export const FloatingContact: React.FC<FloatingContactProps> = () => {
         </div>
       </div>
 
+      {/* Mobile Compact Corner Toggle + Pop-out Quick-Contact Actions */}
+      <div className="sm:hidden fixed right-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] z-40 flex flex-col items-end gap-2 select-none">
+        <AnimatePresence>
+          {mobileOpen && (
+            <motion.div
+              initial={{ opacity: 0, y: 10, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.94 }}
+              transition={{ duration: 0.16 }}
+              className="flex flex-col items-end gap-2"
+            >
+              <a
+                href={resolvedZaloUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setMobileOpen(false)}
+                aria-label={zaloLabel}
+                className="flex items-center gap-2"
+              >
+                <span className="px-2.5 py-1 rounded-lg bg-[#17324d] border border-white/15 text-white text-[12px] font-semibold shadow-md whitespace-nowrap">
+                  Zalo
+                </span>
+                <span className="w-10 h-10 rounded-full bg-[#0068FF] text-white flex items-center justify-center shadow-md border-2 border-white font-extrabold text-[11px] leading-none">
+                  Zalo
+                </span>
+              </a>
+
+              <a
+                href={resolvedFacebookUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setMobileOpen(false)}
+                aria-label="Mở trang Facebook"
+                className="flex items-center gap-2"
+              >
+                <span className="px-2.5 py-1 rounded-lg bg-[#17324d] border border-white/15 text-white text-[12px] font-semibold shadow-md whitespace-nowrap">
+                  Facebook
+                </span>
+                <span className="w-10 h-10 rounded-full bg-[#1877F2] text-white flex items-center justify-center shadow-md border-2 border-white">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M13.5 22v-8.2h2.75l.41-3.2H13.5V8.55c0-.93.26-1.56 1.59-1.56h1.7V4.13c-.29-.04-1.31-.13-2.49-.13-2.46 0-4.15 1.5-4.15 4.26v2.34H7.4v3.2h2.75V22h3.35Z" />
+                  </svg>
+                </span>
+              </a>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  setSupportOpen(true);
+                }}
+                aria-label="Mở hộp thoại Hỗ trợ trực tuyến"
+                className="flex items-center gap-2 cursor-pointer"
+              >
+                <span className="px-2.5 py-1 rounded-lg bg-[#c2410c] text-white text-[12px] font-semibold shadow-md whitespace-nowrap">
+                  Hỗ trợ trực tuyến
+                </span>
+                <span className="w-10 h-10 rounded-full bg-[#c2410c] text-white flex items-center justify-center shadow-md border-2 border-white">
+                  <Headphones className="w-4 h-4" />
+                </span>
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <motion.button
+          type="button"
+          onClick={() => {
+            setMobileOpen((prev) => {
+              if (!prev) setSupportOpen(false);
+              return !prev;
+            });
+          }}
+          whileTap={{ scale: 0.92 }}
+          aria-expanded={mobileOpen}
+          aria-label={mobileOpen ? 'Đóng liên hệ nhanh' : 'Mở liên hệ nhanh'}
+          className="w-11 h-11 rounded-full bg-[#0667d0] hover:bg-[#0558b5] text-white flex items-center justify-center shadow-[0_6px_18px_rgba(6,103,208,0.34)] border-2 border-white cursor-pointer"
+        >
+          {mobileOpen ? <X className="w-5 h-5" /> : <MessageCircle className="w-5 h-5" />}
+        </motion.button>
+      </div>
+
       {/* Live Online Support Chat Popup */}
       <AnimatePresence>
         {supportOpen && (
@@ -149,7 +258,7 @@ export const FloatingContact: React.FC<FloatingContactProps> = () => {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 18, scale: 0.95 }}
             transition={{ duration: 0.2 }}
-            className="fixed right-4 sm:right-20 bottom-20 sm:bottom-6 z-50 w-[calc(100vw-2rem)] max-w-[330px] rounded-2xl bg-white border border-[#dfe6f0] shadow-[0_20px_48px_rgba(23,50,77,0.18)] overflow-hidden"
+            className="fixed right-3 sm:right-20 bottom-[calc(4.25rem+env(safe-area-inset-bottom,0px))] sm:bottom-[calc(1.5rem+env(safe-area-inset-bottom,0px))] z-50 w-[calc(100vw-1.5rem)] max-w-[330px] rounded-2xl bg-white border border-[#dfe6f0] shadow-[0_20px_48px_rgba(23,50,77,0.18)] overflow-hidden"
           >
             <div className="px-4 py-3 text-white flex items-center justify-between bg-[#0667d0]">
               <div className="flex items-center gap-2.5">
@@ -201,11 +310,11 @@ export const FloatingContact: React.FC<FloatingContactProps> = () => {
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
                 placeholder="Nhập câu hỏi cần hỗ trợ..."
-                className="flex-1 text-[13px] px-3 py-2 rounded-lg bg-[#f3f7ff] text-[#17324d] focus:outline-none focus:ring-2 focus:ring-[#0667d0]"
+                className="flex-1 min-w-0 text-[13px] px-3 py-2 rounded-lg bg-[#f3f7ff] text-[#17324d] focus:outline-none focus:ring-2 focus:ring-[#0667d0]"
               />
               <button
                 type="submit"
-                className="p-2 rounded-lg bg-[#0667d0] text-white hover:bg-[#0558b5] transition cursor-pointer"
+                className="p-2 rounded-lg bg-[#0667d0] text-white hover:bg-[#0558b5] transition cursor-pointer shrink-0"
                 aria-label="Gửi tin nhắn hỗ trợ"
               >
                 <Send className="w-3.5 h-3.5" />

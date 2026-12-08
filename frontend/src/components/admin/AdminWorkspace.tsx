@@ -706,7 +706,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
   );
 
   return (
-    <div className="min-h-screen w-full max-w-full bg-[#f8fafc] text-[#17324d] flex overflow-x-hidden">
+    <div className="min-h-screen w-full max-w-full bg-[#f8fafc] ph-admin-canvas text-[#17324d] flex overflow-x-hidden">
       {/* Desktop Fixed Sidebar */}
       <aside className="hidden lg:block w-[264px] shrink-0 border-r border-[#dfe6f0] bg-white sticky top-0 h-screen overflow-y-auto">
         {renderSidebarBody()}

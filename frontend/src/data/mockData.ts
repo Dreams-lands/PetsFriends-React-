@@ -13,11 +13,12 @@ export type PageId =
   | 'register'
   | 'checkout-success'
   | 'checkout-fail'
+  | 'confirm-order'
   | 'admin';
 
 export type ProductCategory = 'food' | 'bed' | 'backpack' | 'hygiene' | 'spa';
 
-export type OrderStatus = 'pending' | 'shipping' | 'completed' | 'cancelled';
+export type OrderStatus = 'pending' | 'confirmed' | 'shipping' | 'completed' | 'cancelled';
 
 export type PaymentMethodId = 'vnpay' | 'momo' | 'cod';
 export type DeliveryMethodId = 'delivery' | 'pickup';
@@ -30,6 +31,11 @@ export const ORDER_STATUS_META: Record<
     label: 'Chờ xác nhận',
     cls: 'bg-[#fff2e9] text-[#c2410c]',
     badgeClass: 'bg-amber-50 text-amber-700 border border-amber-200',
+  },
+  confirmed: {
+    label: 'Đã xác nhận',
+    cls: 'bg-[#eff5ff] text-[#0667d0]',
+    badgeClass: 'bg-[#eff5ff] text-[#0667d0] border border-[#b9d7ff]',
   },
   shipping: {
     label: 'Đang giao hàng',
@@ -57,6 +63,8 @@ export interface AddressRecord {
   isDefault: boolean;
 }
 
+export type PaymentStatus = 'unpaid' | 'paid' | 'failed' | 'refunded';
+
 export interface OrderRecord {
   id: string;
   createdAt: string;
@@ -64,6 +72,12 @@ export interface OrderRecord {
   totalAmount: number;
   shippingAddress: string;
   paymentMethod: string;
+  paymentMethodCode?: PaymentMethodId;
+  paymentStatus?: PaymentStatus;
+  paymentStatusLabel?: string;
+  paidAt?: string | null;
+  customerConfirmed?: boolean;
+  customerConfirmedAt?: string | null;
   items: {
     id: string;
     name: string;
@@ -170,7 +184,7 @@ export const STOREFRONT_SUPPLIES = [
     title: 'Dinh dưỡng & Pate',
     desc: 'Hạt khô, pate tươi nguyên miếng và bánh thưởng nhập khẩu chính ngạch.',
     meta: '120+ sản phẩm đạt chuẩn AAFCO',
-    image: '/images/prod-tuna-pate.jpg',
+    image: '/images/products/03-pate-feline-feast-ga-ca-ngu/1.jpg',
   },
   {
     id: 'sup-hygiene',
@@ -178,7 +192,7 @@ export const STOREFRONT_SUPPLIES = [
     title: 'Thuốc & Làm đẹp',
     desc: 'Thuốc trị nấm da, nhỏ gáy ve rận và sữa tắm dưỡng lông dịu nhẹ cho chó mèo.',
     meta: 'Kiểm định an toàn cho chó mèo',
-    image: '/images/prod-antifungal-cream.jpg',
+    image: '/images/products/10-xit-dac-tri-nam-vet-care/1.jpg',
   },
   {
     id: 'sup-bed',
@@ -186,7 +200,7 @@ export const STOREFRONT_SUPPLIES = [
     title: 'Nệm & Không gian nghỉ',
     desc: 'Chất liệu tự nhiên, êm ái, thoáng khí và dễ tháo rời vệ sinh.',
     meta: 'Thiết kế tối giản cho ngôi nhà hiện đại',
-    image: 'https://images.unsplash.com/photo-1601758123927-4f7acc7da589?auto=format&fit=crop&w=700&q=85',
+    image: '/images/products/13-nem-tron-long-cuu-cloud-comfort/1.jpg',
   },
   {
     id: 'sup-carrier',
@@ -194,7 +208,7 @@ export const STOREFRONT_SUPPLIES = [
     title: 'Balo & Phụ kiện',
     desc: 'Gọn nhẹ, chống sốc và thông gió tối ưu trên mọi hành trình.',
     meta: 'Phù hợp dạo phố và di chuyển đường dài',
-    image: 'https://images.unsplash.com/photo-1527150602-a98f7a6f2746?auto=format&fit=crop&w=700&q=85',
+    image: '/images/products/18-balo-phi-hanh-gia-van-chuyen-meo/1.jpg',
   },
 ];
 
@@ -218,11 +232,12 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'food',
     subType: 'Dinh dưỡng & Hạt khô',
     petType: 'dog',
-    image: 'https://images.unsplash.com/photo-1589924691995-400dc9ecc119?auto=format&fit=crop&w=900&q=85',
+    image: '/images/products/01-hat-royal-canin-mini-adult/1.jpg',
     gallery: [
-      'https://images.unsplash.com/photo-1589924691995-400dc9ecc119?auto=format&fit=crop&w=900&q=85',
-      'https://images.unsplash.com/photo-1764249453891-84799ed79e9e?auto=format&fit=crop&w=900&q=85',
-      'https://images.unsplash.com/photo-1714068691210-073dc52c6c1d?auto=format&fit=crop&w=900&q=85',
+      '/images/products/01-hat-royal-canin-mini-adult/1.jpg',
+      '/images/products/01-hat-royal-canin-mini-adult/2.jpg',
+      '/images/products/01-hat-royal-canin-mini-adult/3.jpg',
+      '/images/products/01-hat-royal-canin-mini-adult/4.jpg',
     ],
     bgTone: '#eff5ff',
     stockCount: 22,
@@ -282,10 +297,12 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'food',
     subType: 'Dinh dưỡng & Hạt khô',
     petType: 'cat',
-    image: 'https://images.unsplash.com/photo-1734655154254-69d1d67f6a4e?auto=format&fit=crop&w=800&q=85',
+    image: '/images/products/02-hat-royal-canin-kitten/1.jpg',
     gallery: [
-      'https://images.unsplash.com/photo-1734655154254-69d1d67f6a4e?auto=format&fit=crop&w=800&q=85',
-      'https://images.unsplash.com/photo-1633761971690-ee5f3aca8415?auto=format&fit=crop&w=800&q=85',
+      '/images/products/02-hat-royal-canin-kitten/1.jpg',
+      '/images/products/02-hat-royal-canin-kitten/2.jpg',
+      '/images/products/02-hat-royal-canin-kitten/3.jpg',
+      '/images/products/02-hat-royal-canin-kitten/4.jpg',
     ],
     bgTone: '#eff5ff',
     stockCount: 34,
@@ -335,10 +352,12 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'food',
     subType: 'Dinh dưỡng & Hạt khô',
     petType: 'dog',
-    image: 'https://images.unsplash.com/photo-1764249453891-84799ed79e9e?auto=format&fit=crop&w=800&q=85',
+    image: '/images/products/22-hat-nutrisource-ga-gao-lut/1.jpg',
     gallery: [
-      'https://images.unsplash.com/photo-1764249453891-84799ed79e9e?auto=format&fit=crop&w=800&q=85',
-      'https://images.unsplash.com/photo-1568640347023-a616a30bc3bd?auto=format&fit=crop&w=800&q=85',
+      '/images/products/22-hat-nutrisource-ga-gao-lut/1.jpg',
+      '/images/products/22-hat-nutrisource-ga-gao-lut/2.jpg',
+      '/images/products/22-hat-nutrisource-ga-gao-lut/3.jpg',
+      '/images/products/22-hat-nutrisource-ga-gao-lut/4.jpg',
     ],
     bgTone: '#f3f7ff',
     stockCount: 18,
@@ -379,10 +398,12 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'hygiene',
     subType: 'Thuốc & Điều trị',
     petType: 'dog',
-    image: '/images/prod-antifungal-spray.jpg',
+    image: '/images/products/10-xit-dac-tri-nam-vet-care/1.jpg',
     gallery: [
-      '/images/prod-antifungal-spray.jpg',
-      '/images/prod-antifungal-cream.jpg',
+      '/images/products/10-xit-dac-tri-nam-vet-care/1.jpg',
+      '/images/products/10-xit-dac-tri-nam-vet-care/2.jpg',
+      '/images/products/10-xit-dac-tri-nam-vet-care/3.jpg',
+      '/images/products/10-xit-dac-tri-nam-vet-care/4.jpg',
     ],
     bgTone: '#f3f7ff',
     stockCount: 30,
@@ -433,10 +454,12 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'hygiene',
     subType: 'Thuốc & Điều trị',
     petType: 'cat',
-    image: '/images/prod-antifungal-cream.jpg',
+    image: '/images/products/11-kem-tri-nam-vetderm/1.jpg',
     gallery: [
-      '/images/prod-antifungal-cream.jpg',
-      '/images/prod-antifungal-spray.jpg',
+      '/images/products/11-kem-tri-nam-vetderm/1.jpg',
+      '/images/products/11-kem-tri-nam-vetderm/2.jpg',
+      '/images/products/11-kem-tri-nam-vetderm/3.jpg',
+      '/images/products/11-kem-tri-nam-vetderm/4.jpg',
     ],
     bgTone: '#eff5ff',
     stockCount: 24,
@@ -474,9 +497,12 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'hygiene',
     subType: 'Thuốc & Điều trị',
     petType: 'dog',
-    image: '/images/prod-flea-drops.jpg',
+    image: '/images/products/12-thuoc-nho-gay-petguard/1.jpg',
     gallery: [
-      '/images/prod-flea-drops.jpg',
+      '/images/products/12-thuoc-nho-gay-petguard/1.jpg',
+      '/images/products/12-thuoc-nho-gay-petguard/2.jpg',
+      '/images/products/12-thuoc-nho-gay-petguard/3.jpg',
+      '/images/products/12-thuoc-nho-gay-petguard/4.jpg',
     ],
     bgTone: '#f3f7ff',
     stockCount: 27,
@@ -516,10 +542,12 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'food',
     subType: 'Pate & Bánh thưởng',
     petType: 'cat',
-    image: '/images/prod-chicken-pate.jpg',
+    image: '/images/products/03-pate-feline-feast-ga-ca-ngu/1.jpg',
     gallery: [
-      '/images/prod-chicken-pate.jpg',
-      '/images/prod-tuna-pate.jpg',
+      '/images/products/03-pate-feline-feast-ga-ca-ngu/1.jpg',
+      '/images/products/03-pate-feline-feast-ga-ca-ngu/2.jpg',
+      '/images/products/03-pate-feline-feast-ga-ca-ngu/3.jpg',
+      '/images/products/03-pate-feline-feast-ga-ca-ngu/4.jpg',
     ],
     bgTone: '#fff5f0',
     stockCount: 48,
@@ -559,11 +587,9 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'bed',
     subType: 'Giường - Nệm - Thảm',
     petType: 'dog',
-    image: 'https://images.unsplash.com/photo-1601758123927-4f7acc7da589?auto=format&fit=crop&w=800&q=85',
+    image: '/images/products/13-nem-tron-long-cuu-cloud-comfort/1.jpg',
     gallery: [
-      'https://images.unsplash.com/photo-1601758123927-4f7acc7da589?auto=format&fit=crop&w=800&q=85',
-      'https://images.unsplash.com/photo-1778688634407-afca58da6670?auto=format&fit=crop&w=800&q=85',
-      'https://images.unsplash.com/photo-1723187283804-2d774cb11dad?auto=format&fit=crop&w=800&q=85',
+      '/images/products/13-nem-tron-long-cuu-cloud-comfort/1.jpg',
     ],
     bgTone: '#eff5ff',
     stockCount: 15,
@@ -613,10 +639,10 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'backpack',
     subType: 'Địu - Balo - Túi xách',
     petType: 'cat',
-    image: 'https://images.unsplash.com/photo-1527150602-a98f7a6f2746?auto=format&fit=crop&w=800&q=85',
+    image: '/images/products/18-balo-phi-hanh-gia-van-chuyen-meo/1.jpg',
     gallery: [
-      'https://images.unsplash.com/photo-1527150602-a98f7a6f2746?auto=format&fit=crop&w=800&q=85',
-      'https://images.unsplash.com/photo-1533413924355-a5797409980e?auto=format&fit=crop&w=800&q=85',
+      '/images/products/18-balo-phi-hanh-gia-van-chuyen-meo/1.jpg',
+      '/images/products/18-balo-phi-hanh-gia-van-chuyen-meo/2.jpg',
     ],
     bgTone: '#f3f7ff',
     stockCount: 12,
@@ -658,10 +684,12 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'food',
     subType: 'Dinh dưỡng & Hạt khô',
     petType: 'cat',
-    image: 'https://images.unsplash.com/photo-1633761971690-ee5f3aca8415?auto=format&fit=crop&w=700&q=85',
+    image: '/images/products/04-hat-me-o-ca-bien/1.jpg',
     gallery: [
-      'https://images.unsplash.com/photo-1633761971690-ee5f3aca8415?auto=format&fit=crop&w=700&q=85',
-      'https://images.unsplash.com/photo-1734655154254-69d1d67f6a4e?auto=format&fit=crop&w=700&q=85',
+      '/images/products/04-hat-me-o-ca-bien/1.jpg',
+      '/images/products/04-hat-me-o-ca-bien/2.jpg',
+      '/images/products/04-hat-me-o-ca-bien/3.jpg',
+      '/images/products/04-hat-me-o-ca-bien/4.jpg',
     ],
     bgTone: '#eff5ff',
     stockCount: 16,
@@ -703,10 +731,12 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'food',
     subType: 'Dinh dưỡng & Hạt khô',
     petType: 'dog',
-    image: 'https://images.unsplash.com/photo-1714068691210-073dc52c6c1d?auto=format&fit=crop&w=700&q=85',
+    image: '/images/products/05-hat-pedigree-thit-bo/1.jpg',
     gallery: [
-      'https://images.unsplash.com/photo-1714068691210-073dc52c6c1d?auto=format&fit=crop&w=700&q=85',
-      'https://images.unsplash.com/photo-1764249453891-84799ed79e9e?auto=format&fit=crop&w=700&q=85',
+      '/images/products/05-hat-pedigree-thit-bo/1.jpg',
+      '/images/products/05-hat-pedigree-thit-bo/2.jpg',
+      '/images/products/05-hat-pedigree-thit-bo/3.jpg',
+      '/images/products/05-hat-pedigree-thit-bo/4.jpg',
     ],
     bgTone: '#eff5ff',
     stockCount: 28,
@@ -748,10 +778,12 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'food',
     subType: 'Pate & Bánh thưởng',
     petType: 'dog',
-    image: 'https://images.unsplash.com/photo-1535294435445-d7249524ef2e?auto=format&fit=crop&w=700&q=85',
+    image: '/images/products/06-banh-gam-pedigree-dentastix/1.jpg',
     gallery: [
-      'https://images.unsplash.com/photo-1535294435445-d7249524ef2e?auto=format&fit=crop&w=700&q=85',
-      'https://images.unsplash.com/photo-1568640347023-a616a30bc3bd?auto=format&fit=crop&w=700&q=85',
+      '/images/products/06-banh-gam-pedigree-dentastix/1.jpg',
+      '/images/products/06-banh-gam-pedigree-dentastix/2.jpg',
+      '/images/products/06-banh-gam-pedigree-dentastix/3.jpg',
+      '/images/products/06-banh-gam-pedigree-dentastix/4.jpg',
     ],
     bgTone: '#fff5f0',
     stockCount: 8,
@@ -793,10 +825,12 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'food',
     subType: 'Pate & Bánh thưởng',
     petType: 'cat',
-    image: '/images/prod-tuna-pate.jpg',
+    image: '/images/products/07-pate-whiskas-ca-ngu-tui/1.jpg',
     gallery: [
-      '/images/prod-tuna-pate.jpg',
-      '/images/prod-chicken-pate.jpg',
+      '/images/products/07-pate-whiskas-ca-ngu-tui/1.jpg',
+      '/images/products/07-pate-whiskas-ca-ngu-tui/2.jpg',
+      '/images/products/07-pate-whiskas-ca-ngu-tui/3.jpg',
+      '/images/products/07-pate-whiskas-ca-ngu-tui/4.jpg',
     ],
     bgTone: '#eff5ff',
     stockCount: 25,
@@ -833,9 +867,12 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'hygiene',
     subType: 'Sữa tắm & Dưỡng lông',
     petType: 'cat',
-    image: 'https://images.unsplash.com/photo-1516734212186-a967f81ad0d7?auto=format&fit=crop&w=700&q=85',
+    image: '/images/products/09-sua-tam-thao-moc-yu-care/1.jpg',
     gallery: [
-      'https://images.unsplash.com/photo-1516734212186-a967f81ad0d7?auto=format&fit=crop&w=700&q=85',
+      '/images/products/09-sua-tam-thao-moc-yu-care/1.jpg',
+      '/images/products/09-sua-tam-thao-moc-yu-care/2.jpg',
+      '/images/products/09-sua-tam-thao-moc-yu-care/3.jpg',
+      '/images/products/09-sua-tam-thao-moc-yu-care/4.jpg',
     ],
     bgTone: '#f3f7ff',
     stockCount: 19,
@@ -872,10 +909,9 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'bed',
     subType: 'Giường - Nệm - Thảm',
     petType: 'cat',
-    image: 'https://images.unsplash.com/photo-1717416699412-76f7123494bd?auto=format&fit=crop&w=700&q=85',
+    image: '/images/products/14-o-nem-may-khang-khuan-cho-meo/1.png',
     gallery: [
-      'https://images.unsplash.com/photo-1717416699412-76f7123494bd?auto=format&fit=crop&w=700&q=85',
-      'https://images.unsplash.com/photo-1723187283804-2d774cb11dad?auto=format&fit=crop&w=700&q=85',
+      '/images/products/14-o-nem-may-khang-khuan-cho-meo/1.png',
     ],
     bgTone: '#eff5ff',
     stockCount: 14,
@@ -912,9 +948,12 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'backpack',
     subType: 'Địu - Balo - Túi xách',
     petType: 'dog',
-    image: 'https://images.unsplash.com/photo-1533413924355-a5797409980e?auto=format&fit=crop&w=800&q=85',
+    image: '/images/products/23-balo-dai-van-chuyen-cho/1.webp',
     gallery: [
-      'https://images.unsplash.com/photo-1533413924355-a5797409980e?auto=format&fit=crop&w=800&q=85',
+      '/images/products/23-balo-dai-van-chuyen-cho/1.webp',
+      '/images/products/23-balo-dai-van-chuyen-cho/2.jpg',
+      '/images/products/23-balo-dai-van-chuyen-cho/3.jpg',
+      '/images/products/23-balo-dai-van-chuyen-cho/4.jpg',
     ],
     bgTone: '#eff5ff',
     stockCount: 16,
@@ -951,8 +990,12 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'hygiene',
     subType: 'Sữa tắm & Dưỡng lông',
     petType: 'dog',
-    image: '/images/prod-dog-shampoo.jpg',
-    gallery: ['/images/prod-dog-shampoo.jpg'],
+    image: '/images/products/08-sua-tam-cho-petsfriend-care/1.jpg',
+    gallery: [
+      '/images/products/08-sua-tam-cho-petsfriend-care/1.jpg',
+      '/images/products/08-sua-tam-cho-petsfriend-care/2.jpg',
+      '/images/products/08-sua-tam-cho-petsfriend-care/3.jpg',
+    ],
     bgTone: '#eff5ff',
     stockCount: 38,
     highlights: [
@@ -989,8 +1032,13 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'backpack',
     subType: 'Dây xích & Vòng cổ',
     petType: 'dog',
-    image: '/images/prod-collar-leash.jpg',
-    gallery: ['/images/prod-collar-leash.jpg'],
+    image: '/images/products/20-day-xich-vong-co-du-cho-cho/1.jpg',
+    gallery: [
+      '/images/products/20-day-xich-vong-co-du-cho-cho/1.jpg',
+      '/images/products/20-day-xich-vong-co-du-cho-cho/2.jpg',
+      '/images/products/20-day-xich-vong-co-du-cho-cho/3.jpg',
+      '/images/products/20-day-xich-vong-co-du-cho-cho/4.jpg',
+    ],
     bgTone: '#eff5ff',
     stockCount: 45,
     highlights: [
@@ -1019,8 +1067,12 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'backpack',
     subType: 'Dây xích & Vòng cổ',
     petType: 'cat',
-    image: '/images/prod-collar-leash.jpg',
-    gallery: ['/images/prod-collar-leash.jpg'],
+    image: '/images/products/24-vong-co-day-dat-cho-meo/1.jpg',
+    gallery: [
+      '/images/products/24-vong-co-day-dat-cho-meo/1.jpg',
+      '/images/products/24-vong-co-day-dat-cho-meo/2.jpg',
+      '/images/products/24-vong-co-day-dat-cho-meo/3.jpg',
+    ],
     bgTone: '#eff5ff',
     stockCount: 34,
     highlights: [
@@ -1048,8 +1100,13 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'backpack',
     subType: 'Hộp cát & Vệ sinh',
     petType: 'cat',
-    image: '/images/prod-cat-litter-box.jpg',
-    gallery: ['/images/prod-cat-litter-box.jpg'],
+    image: '/images/products/21-hop-cat-ve-sinh-khu-mui-cho-meo/1.jpg',
+    gallery: [
+      '/images/products/21-hop-cat-ve-sinh-khu-mui-cho-meo/1.jpg',
+      '/images/products/21-hop-cat-ve-sinh-khu-mui-cho-meo/2.jpg',
+      '/images/products/21-hop-cat-ve-sinh-khu-mui-cho-meo/3.jpg',
+      '/images/products/21-hop-cat-ve-sinh-khu-mui-cho-meo/4.jpg',
+    ],
     bgTone: '#eff5ff',
     stockCount: 24,
     highlights: [
@@ -1076,8 +1133,11 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'bed',
     subType: 'Lồng - Chuồng',
     petType: 'dog',
-    image: '/images/prod-pet-cage.jpg',
-    gallery: ['/images/prod-pet-cage.jpg'],
+    image: '/images/products/16-long-chuong-cho-son-tinh-dien/1.jpg',
+    gallery: [
+      '/images/products/16-long-chuong-cho-son-tinh-dien/1.jpg',
+      '/images/products/16-long-chuong-cho-son-tinh-dien/2.jpg',
+    ],
     bgTone: '#eff5ff',
     stockCount: 19,
     highlights: [
@@ -1106,8 +1166,11 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'bed',
     subType: 'Lồng - Chuồng',
     petType: 'cat',
-    image: '/images/prod-cat-cage.jpg',
-    gallery: ['/images/prod-cat-cage.jpg'],
+    image: '/images/products/17-chuong-meo-biet-thu-nhieu-tang/1.jpg',
+    gallery: [
+      '/images/products/17-chuong-meo-biet-thu-nhieu-tang/1.jpg',
+      '/images/products/17-chuong-meo-biet-thu-nhieu-tang/2.jpg',
+    ],
     bgTone: '#eff5ff',
     stockCount: 11,
     highlights: [
@@ -1137,8 +1200,12 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'bed',
     subType: 'Giường - Nệm - Thảm',
     petType: 'dog',
-    image: '/images/prod-dog-bed.jpg',
-    gallery: ['/images/prod-dog-bed.jpg'],
+    image: '/images/products/15-giuong-nem-memory-foam-cho-cho/1.png',
+    gallery: [
+      '/images/products/15-giuong-nem-memory-foam-cho-cho/1.png',
+      '/images/products/15-giuong-nem-memory-foam-cho-cho/2.jpg',
+      '/images/products/15-giuong-nem-memory-foam-cho-cho/3.jpg',
+    ],
     bgTone: '#eff5ff',
     stockCount: 15,
     highlights: [
@@ -1166,8 +1233,11 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'bed',
     subType: 'Giường - Nệm - Thảm',
     petType: 'cat',
-    image: '/images/prod-cat-plush-bed.jpg',
-    gallery: ['/images/prod-cat-plush-bed.jpg'],
+    image: '/images/products/25-giuong-nem-long-cuu-cho-meo/1.jpg',
+    gallery: [
+      '/images/products/25-giuong-nem-long-cuu-cho-meo/1.jpg',
+      '/images/products/25-giuong-nem-long-cuu-cho-meo/2.jpg',
+    ],
     bgTone: '#eff5ff',
     stockCount: 27,
     highlights: [
@@ -1194,8 +1264,13 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'backpack',
     subType: 'Dụng cụ ăn uống',
     petType: 'dog',
-    image: '/images/prod-ceramic-bowl.jpg',
-    gallery: ['/images/prod-ceramic-bowl.jpg'],
+    image: '/images/products/19-bat-an-gom-su-chan-go-chong-truot/1.jpg',
+    gallery: [
+      '/images/products/19-bat-an-gom-su-chan-go-chong-truot/1.jpg',
+      '/images/products/19-bat-an-gom-su-chan-go-chong-truot/2.jpg',
+      '/images/products/19-bat-an-gom-su-chan-go-chong-truot/3.jpg',
+      '/images/products/19-bat-an-gom-su-chan-go-chong-truot/4.jpg',
+    ],
     bgTone: '#eff5ff',
     stockCount: 31,
     highlights: [
@@ -1224,8 +1299,11 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     category: 'backpack',
     subType: 'Dụng cụ ăn uống',
     petType: 'cat',
-    image: '/images/prod-ceramic-bowl.jpg',
-    gallery: ['/images/prod-ceramic-bowl.jpg'],
+    image: '/images/products/26-bat-an-su-nang-co-cho-meo/1.jpg',
+    gallery: [
+      '/images/products/26-bat-an-su-nang-co-cho-meo/1.jpg',
+      '/images/products/26-bat-an-su-nang-co-cho-meo/2.jpg',
+    ],
     bgTone: '#eff5ff',
     stockCount: 29,
     highlights: [
@@ -1235,6 +1313,185 @@ export const CATALOG_PRODUCTS: ProductItem[] = [
     isFeatured: false,
     isFlashSale: true,
     reviews: [],
+  },
+  {
+    id: 'prod-epi-otic-ear',
+    brand: 'EPI-OTIC',
+    name: 'Dung dịch vệ sinh tai thú y khử mùi Epi-Otic (125ml)',
+    shortDesc: 'Làm sạch ráy tai, khử mùi hôi và cân bằng pH ống tai dịu nhẹ cho chó mèo.',
+    description:
+      'Công thức không cồn dịu nhẹ chuẩn phòng khám thú y giúp hòa tan ráy tai, giảm ngứa tai và ngăn ngừa viêm tai ngoài do vi khuẩn, nấm men ở chó mèo.',
+    packSize: 'Chó & Mèo • Chai 125 ml',
+    sizes: ['Chai 125 ml', 'Combo 2 chai'],
+    rating: 4.9,
+    reviewCount: 68,
+    priceNum: 215000,
+    price: '215.000₫',
+    originalPrice: '255.000₫',
+    discountBadge: '−16%',
+    badge: 'CHUẨN THÚ Y',
+    category: 'hygiene',
+    subType: 'Thuốc & Điều trị',
+    petType: 'both',
+    image: '/images/products/27-dung-dich-ve-sinh-tai-epi-otic/1.jpg',
+    gallery: [
+      '/images/products/27-dung-dich-ve-sinh-tai-epi-otic/1.jpg',
+      '/images/products/27-dung-dich-ve-sinh-tai-epi-otic/2.jpg',
+      '/images/products/27-dung-dich-ve-sinh-tai-epi-otic/3.jpg',
+    ],
+    bgTone: '#f3f7ff',
+    stockCount: 33,
+    highlights: [
+      'Không chứa cồn gây xót, an toàn vệ sinh định kỳ hằng tuần',
+      'Đầu vòi mềm dễ nhỏ sâu vào ống tai mà không gây trầy xước',
+      'Khử mùi hôi tai đặc trưng ở giống chó tai cụp và mèo lông dài',
+    ],
+    isFeatured: false,
+    isFlashSale: true,
+    reviews: [
+      {
+        id: 'rev-eo1',
+        author: 'Minh Khôi',
+        petTag: 'Nuôi Cocker Spaniel',
+        rating: 5,
+        date: '15/11/2026',
+        verified: true,
+        comment: 'Bé tai cụp hay có mùi, nhỏ 2 lần/tuần là tai sạch khô ráo hẳn.',
+      },
+    ],
+  },
+  {
+    id: 'prod-grooming-brush',
+    brand: 'FURMINATOR',
+    name: 'Lược chải gỡ rối & giảm rụng lông cho chó mèo',
+    shortDesc: 'Răng thép không gỉ bo tròn đầu massage da, loại bỏ tới 90% lông rụng và lông chết.',
+    description:
+      'Lược chải chuyên dụng với mặt răng thép uốn cong nhẹ nhàng len qua lớp lông ngoài để lấy đi lông tơ rụng mà không làm xước da thú cưng, kèm nút bấm đẩy lông tiện lợi.',
+    packSize: 'Chó & Mèo • Size M',
+    sizes: ['Size S (Mèo / Chó nhỏ)', 'Size M (Chó vừa & lớn)'],
+    rating: 4.9,
+    reviewCount: 77,
+    priceNum: 175000,
+    price: '175.000₫',
+    originalPrice: '210.000₫',
+    discountBadge: '−17%',
+    badge: 'CHĂM SÓC SPA',
+    category: 'hygiene',
+    subType: 'Sữa tắm & Dưỡng lông',
+    petType: 'both',
+    image: '/images/products/28-luoc-chai-long-massage-furminator/1.jpg',
+    gallery: [
+      '/images/products/28-luoc-chai-long-massage-furminator/1.jpg',
+      '/images/products/28-luoc-chai-long-massage-furminator/2.jpg',
+    ],
+    bgTone: '#eff5ff',
+    stockCount: 41,
+    highlights: [
+      'Đầu gai bọc hạt nhựa tròn massage kích thích tuần hoàn da',
+      'Tay cầm cao su chống trượt, nút nhấn gạt sạch lông chỉ trong 1 giây',
+    ],
+    isFeatured: true,
+    reviews: [
+      {
+        id: 'rev-gb1',
+        author: 'Tuyết Nhi',
+        petTag: 'Nuôi mèo Anh lông dài',
+        rating: 5,
+        date: '14/11/2026',
+        verified: true,
+        comment: 'Chải êm nên bé nằm im hưởng thụ, gom được cả nắm lông rụng mỗi ngày.',
+      },
+    ],
+  },
+  {
+    id: 'prod-cat-tree',
+    brand: 'PETSFRIEND HOME',
+    name: 'Nhà cây trụ cào móng Cat Tree nhiều tầng kèm ổ ngủ',
+    shortDesc: 'Trụ quấn thừng sisal tự nhiên bền chắc kết hợp ổ ngủ nhung êm ái cho mèo leo trèo.',
+    description:
+      'Thiết kế nhiều tầng khoa học đáp ứng bản năng leo cao, cào móng và ngắm cảnh của mèo, giúp bảo vệ sofa trong nhà luôn nguyên vẹn.',
+    packSize: 'Dành cho Mèo • Cao 125 cm',
+    sizes: ['2 Tầng (85cm)', '3 Tầng (125cm)'],
+    rating: 4.9,
+    reviewCount: 54,
+    priceNum: 890000,
+    price: '890.000₫',
+    originalPrice: '1.050.000₫',
+    discountBadge: '−15%',
+    badge: 'ƯU ĐÃI −15%',
+    category: 'bed',
+    subType: 'Giường - Nệm - Thảm',
+    petType: 'cat',
+    image: '/images/products/29-nha-cay-tru-cao-mong-cat-tree/1.jpg',
+    gallery: [
+      '/images/products/29-nha-cay-tru-cao-mong-cat-tree/1.jpg',
+      '/images/products/29-nha-cay-tru-cao-mong-cat-tree/2.jpg',
+      '/images/products/29-nha-cay-tru-cao-mong-cat-tree/3.jpg',
+      '/images/products/29-nha-cay-tru-cao-mong-cat-tree/4.jpg',
+    ],
+    bgTone: '#eff5ff',
+    stockCount: 14,
+    highlights: [
+      'Sợi thừng sisal tự nhiên không mùi hóa chất, chịu lực cào cao',
+      'Chân đế gỗ dày dặn vững chãi cho nhà nuôi 2–3 bé mèo',
+    ],
+    isFeatured: true,
+    reviews: [
+      {
+        id: 'rev-ct1',
+        author: 'Anh Thư',
+        petTag: 'Nuôi 2 mèo mướp',
+        rating: 5,
+        date: '16/11/2026',
+        verified: true,
+        comment: 'Lắp dễ, khung chắc chắn, 2 bé nhà mình leo ngủ trên đỉnh suốt ngày.',
+      },
+    ],
+  },
+  {
+    id: 'prod-slow-feeder-bowl',
+    brand: 'PETSFRIEND HOME',
+    name: 'Bát ăn chậm chống nghẹn hình mê cung cho chó mèo',
+    shortDesc: 'Rãnh nổi 3D kéo dài thời gian ăn gấp 3–5 lần, hạn chế nôn trớ và đầy hơi sau bữa.',
+    description:
+      'Chất liệu nhựa PP nguyên sinh an toàn thực phẩm kết hợp đế cao su chống trượt giúp thú cưng ăn từ tốn hơn, hỗ trợ tiêu hóa khỏe mạnh mỗi ngày.',
+    packSize: 'Chó & Mèo • Đường kính 20 cm',
+    sizes: ['Size M (20cm)', 'Size L (24cm)'],
+    rating: 4.9,
+    reviewCount: 72,
+    priceNum: 145000,
+    price: '145.000₫',
+    originalPrice: '185.000₫',
+    discountBadge: '−22%',
+    badge: 'BÁN CHẠY',
+    category: 'backpack',
+    subType: 'Dụng cụ ăn uống',
+    petType: 'both',
+    image: '/images/products/30-bat-an-chong-nuot-nhanh-slow-feeder/1.jpg',
+    gallery: [
+      '/images/products/30-bat-an-chong-nuot-nhanh-slow-feeder/1.jpg',
+      '/images/products/30-bat-an-chong-nuot-nhanh-slow-feeder/2.jpg',
+      '/images/products/30-bat-an-chong-nuot-nhanh-slow-feeder/3.jpg',
+    ],
+    bgTone: '#eff5ff',
+    stockCount: 38,
+    highlights: [
+      'Rãnh bo tròn trơn nhẵn không làm xước mũi hay lưỡi thú cưng',
+      'Đế có vòng đệm chống trượt bám chắc trên sàn gạch và sàn gỗ',
+    ],
+    isFeatured: true,
+    isFlashSale: true,
+    reviews: [
+      {
+        id: 'rev-sf1',
+        author: 'Gia Bảo',
+        petTag: 'Nuôi Corgi 2 tuổi',
+        rating: 5,
+        date: '17/11/2026',
+        verified: true,
+        comment: 'Bé nhà mình trước ăn vèo 10 giây là xong, giờ nhâm nhi gần 5 phút không còn bị ợ nữa.',
+      },
+    ],
   },
 ];
 
@@ -1269,8 +1526,7 @@ export const INITIAL_ORDERS: OrderRecord[] = [
       {
         id: 'prod-rc-mini',
         name: 'Hạt dinh dưỡng cho chó giống nhỏ Mini Adult',
-        image:
-          'https://images.unsplash.com/photo-1589924691995-400dc9ecc119?auto=format&fit=crop&w=900&q=85',
+        image: '/images/products/01-hat-royal-canin-mini-adult/1.jpg',
         price: 389000,
         quantity: 1,
         variant: 'Túi 2kg',
@@ -1278,7 +1534,7 @@ export const INITIAL_ORDERS: OrderRecord[] = [
       {
         id: 'prod-collar-leash-dog',
         name: 'Dây xích & Vòng cổ dù bọc da êm cho chó đi dạo',
-        image: '/images/prod-collar-leash.jpg',
+        image: '/images/products/20-day-xich-vong-co-du-cho-cho/1.jpg',
         price: 195000,
         quantity: 1,
         variant: 'Size M (8–18kg)',
@@ -1296,7 +1552,7 @@ export const INITIAL_ORDERS: OrderRecord[] = [
       {
         id: 'prod-cat-litter-box',
         name: 'Hộp cát vệ sinh khử mùi có nắp & xẻng xúc cho mèo',
-        image: '/images/prod-cat-litter-box.jpg',
+        image: '/images/products/21-hop-cat-ve-sinh-khu-mui-cho-meo/1.jpg',
         price: 440000,
         quantity: 1,
         variant: 'Size Tiêu chuẩn (< 7kg)',
@@ -1304,8 +1560,7 @@ export const INITIAL_ORDERS: OrderRecord[] = [
       {
         id: 'prod-yu-shampoo',
         name: 'Sữa tắm thảo mộc dịu nhẹ dưỡng lông cho mèo (400ml)',
-        image:
-          'https://images.unsplash.com/photo-1516734212186-a967f81ad0d7?auto=format&fit=crop&w=700&q=85',
+        image: '/images/products/09-sua-tam-thao-moc-yu-care/1.jpg',
         price: 265000,
         quantity: 1,
         variant: 'Chai 400ml',

@@ -108,7 +108,7 @@ export const INITIAL_STORE_SETTINGS: StoreSettings = {
   hotline: '1900 6868',
   phone: '0909 686 868',
   email: 'chamsoc@pethub.vn',
-  zaloUrl: 'https://zalo.me/0909686868',
+  zaloUrl: 'https://zalo.me/0325856381',
   facebookUrl: 'https://www.facebook.com/pethub.vn',
   hours: '08:00 – 21:00 mỗi ngày',
   timezone: 'Asia/Ho_Chi_Minh (UTC+07:00)',
@@ -154,7 +154,7 @@ export const ADMIN_EXTRA_ORDERS: LookupOrderEntry[] = [
       {
         id: 'prod-rc-mini-adult',
         name: 'Hạt dinh dưỡng cho chó giống nhỏ Mini Adult (2 kg)',
-        image: '/images/prod-rc-mini.jpg',
+        image: 'https://images.unsplash.com/photo-1589924691995-400dc9ecc119?auto=format&fit=crop&w=900&q=85',
         price: 389000,
         quantity: 1,
         variant: 'Túi 2 kg',

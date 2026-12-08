@@ -19,6 +19,8 @@ out/
 .env.production.local
 */.env
 */.env.*
+!.env.example
+!*/.env.example
 
 # Logs
 logs/
@@ -49,3 +51,9 @@ desktop.ini
 # Test coverage
 coverage/
 */coverage/
+
+# Uploaded media files (keep folder structure via .gitkeep)
+backend/uploads/*
+!backend/uploads/products/
+backend/uploads/products/*
+!backend/uploads/products/.gitkeep
