@@ -52,8 +52,7 @@ desktop.ini
 coverage/
 */coverage/
 
-# Uploaded media files (keep folder structure via .gitkeep)
+# Uploaded media files (keep product & banner subfolders tracked, ignore runtime test uploads)
 backend/uploads/*
 !backend/uploads/products/
-backend/uploads/products/*
-!backend/uploads/products/.gitkeep
+backend/uploads/products/[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]*-*.*

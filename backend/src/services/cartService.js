@@ -1,5 +1,9 @@
 const { poolPromise } = require('../../../api/db');
-const { formatCurrency } = require('../utils/mappers');
+const {
+  DEFAULT_PRODUCT_IMAGE,
+  formatCurrency,
+  normalizeProductImagePath,
+} = require('../utils/mappers');
 const { AppError } = require('./userService');
 const { ensureSchema } = require('../utils/ensureSchema');
 
@@ -82,7 +86,9 @@ function normalizeIncomingItems(rawItems) {
         productId,
         variantLabel,
         productName: String(raw.name || raw.productName || 'Sản phẩm PetsFriend').trim().slice(0, 200),
-        productImage: String(raw.image || raw.productImage || '/images/prod-ceramic-bowl.jpg').trim().slice(0, 500),
+        productImage: normalizeProductImagePath(
+          raw.image || raw.productImage || DEFAULT_PRODUCT_IMAGE
+        ).slice(0, 500),
         unitPrice: safePrice,
         quantity: Math.min(999, qty),
       });
@@ -136,7 +142,9 @@ function resolveItemWithProduct(item, prod) {
     productId: String(prod.ProductId),
     variantLabel,
     productName: fullName.slice(0, 200),
-    productImage: String(prod.PrimaryImage || item.productImage).slice(0, 500),
+    productImage: normalizeProductImagePath(
+      prod.PrimaryImage || item.productImage || DEFAULT_PRODUCT_IMAGE
+    ).slice(0, 500),
     unitPrice: Math.round(Number(prod.Price || 0)),
     quantity: item.quantity,
   };
@@ -145,7 +153,9 @@ function resolveItemWithProduct(item, prod) {
 function mapCartRow(row, prod) {
   const variantLabel = String(row.VariantLabel || 'Tiêu chuẩn').trim() || 'Tiêu chuẩn';
   const unitPrice = prod ? Number(prod.Price || 0) : Number(row.UnitPrice || 0);
-  const image = (prod && prod.PrimaryImage) || row.ProductImage || '/images/prod-ceramic-bowl.jpg';
+  const image = normalizeProductImagePath(
+    (prod && prod.PrimaryImage) || row.ProductImage || DEFAULT_PRODUCT_IMAGE
+  );
   const baseName = prod ? String(prod.Name) : String(row.ProductName || 'Sản phẩm PetsFriend');
   const name =
     prod && variantLabel && !baseName.endsWith(`(${variantLabel})`)

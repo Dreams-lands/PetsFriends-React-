@@ -154,7 +154,7 @@ export const ADMIN_EXTRA_ORDERS: LookupOrderEntry[] = [
       {
         id: 'prod-rc-mini-adult',
         name: 'Hạt dinh dưỡng cho chó giống nhỏ Mini Adult (2 kg)',
-        image: 'https://images.unsplash.com/photo-1589924691995-400dc9ecc119?auto=format&fit=crop&w=900&q=85',
+        image: '/uploads/products/01-hat-royal-canin-mini-adult/1.jpg',
         price: 389000,
         quantity: 1,
         variant: 'Túi 2 kg',
@@ -162,7 +162,7 @@ export const ADMIN_EXTRA_ORDERS: LookupOrderEntry[] = [
       {
         id: 'prod-ceramic-bowl',
         name: 'Bát ăn gốm sứ chân gỗ chống trượt cho chó mèo',
-        image: '/images/prod-ceramic-bowl.jpg',
+        image: '/uploads/products/19-bat-an-gom-su-chan-go-chong-truot/1.jpg',
         price: 100000,
         quantity: 1,
         variant: 'Trắng kem',
@@ -185,7 +185,7 @@ export const ADMIN_EXTRA_ORDERS: LookupOrderEntry[] = [
       {
         id: 'prod-cat-plush-bed',
         name: 'Nệm tròn lông cừu Cloud Comfort siêu êm cho thú cưng',
-        image: '/images/prod-cat-plush-bed.jpg',
+        image: '/uploads/products/25-giuong-nem-long-cuu-cho-meo/1.jpg',
         price: 695000,
         quantity: 1,
         variant: 'Size L',
@@ -209,7 +209,7 @@ export const ADMIN_EXTRA_ORDERS: LookupOrderEntry[] = [
       {
         id: 'prod-cat-litter-box',
         name: 'Hộp cát vệ sinh khử mùi có nắp & xẻng xúc cho mèo',
-        image: '/images/prod-cat-litter-box.jpg',
+        image: '/uploads/products/21-hop-cat-ve-sinh-khu-mui-cho-meo/1.jpg',
         price: 440000,
         quantity: 1,
         variant: 'Size Tiêu chuẩn',
@@ -217,7 +217,7 @@ export const ADMIN_EXTRA_ORDERS: LookupOrderEntry[] = [
       {
         id: 'prod-yu-shampoo',
         name: 'Sữa tắm thảo mộc dịu nhẹ dưỡng lông cho mèo (400ml)',
-        image: 'https://images.unsplash.com/photo-1516734212186-a967f81ad0d7?auto=format&fit=crop&w=700&q=85',
+        image: '/uploads/products/09-sua-tam-thao-moc-yu-care/1.jpg',
         price: 265000,
         quantity: 1,
         variant: 'Chai 400ml',
@@ -225,7 +225,7 @@ export const ADMIN_EXTRA_ORDERS: LookupOrderEntry[] = [
       {
         id: 'prod-collar-cat',
         name: 'Vòng cổ lục lạc & Dây dắt mềm an toàn cho mèo',
-        image: '/images/prod-collar-leash.jpg',
+        image: '/uploads/products/24-vong-co-day-dat-cho-meo/1.jpg',
         price: 135000,
         quantity: 2,
         variant: 'Size S',
@@ -249,7 +249,7 @@ export const ADMIN_EXTRA_ORDERS: LookupOrderEntry[] = [
       {
         id: 'prod-dog-orthopedic-bed',
         name: 'Giường nệm chữ nhật memory foam nâng đỡ xương cho chó',
-        image: '/images/prod-dog-bed.jpg',
+        image: '/uploads/products/15-giuong-nem-memory-foam-cho-cho/1.png',
         price: 790000,
         quantity: 1,
         variant: 'Size M',
@@ -273,7 +273,7 @@ export const ADMIN_EXTRA_ORDERS: LookupOrderEntry[] = [
       {
         id: 'prod-cat-cage',
         name: 'Chuồng mèo biệt thự nhiều tầng sơn tĩnh điện kèm võng',
-        image: '/images/prod-cat-cage.jpg',
+        image: '/uploads/products/17-chuong-meo-biet-thu-nhieu-tang/1.jpg',
         price: 1250000,
         quantity: 1,
         variant: 'Biệt thự 3 tầng',
@@ -296,7 +296,7 @@ export const ADMIN_EXTRA_ORDERS: LookupOrderEntry[] = [
       {
         id: 'prod-vet-antifungal-spray',
         name: 'Xịt đặc trị nấm da & viêm da cho chó (100ml)',
-        image: '/images/prod-antifungal-spray.jpg',
+        image: '/uploads/products/10-xit-dac-tri-nam-vet-care/1.jpg',
         price: 195000,
         quantity: 1,
         variant: 'Chai 100ml',
@@ -304,7 +304,7 @@ export const ADMIN_EXTRA_ORDERS: LookupOrderEntry[] = [
       {
         id: 'prod-dog-shampoo',
         name: 'Sữa tắm yến mạch & lô hội dịu nhẹ cho chó (500ml)',
-        image: '/images/prod-dog-shampoo.jpg',
+        image: '/uploads/products/08-sua-tam-cho-petsfriend-care/1.jpg',
         price: 245000,
         quantity: 1,
         variant: 'Chai 500ml',
@@ -327,7 +327,7 @@ export const ADMIN_EXTRA_ORDERS: LookupOrderEntry[] = [
       {
         id: 'prod-travel-bag',
         name: 'Balo phi hành gia vận chuyển mèo chống sốc',
-        image: 'https://images.unsplash.com/photo-1583511655857-d19b40a7a54e?auto=format&fit=crop&w=800&q=85',
+        image: '/uploads/products/18-balo-phi-hanh-gia-van-chuyen-meo/1.jpg',
         price: 520000,
         quantity: 1,
         variant: 'Cam đất',

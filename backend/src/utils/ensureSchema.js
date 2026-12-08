@@ -127,6 +127,26 @@ async function ensureUserCartItemsTable(pool) {
   `);
 }
 
+async function migrateLegacyImageUrls(pool) {
+  const statements = [
+    `UPDATE Products SET PrimaryImage = REPLACE(PrimaryImage, '/images/products/', '/uploads/products/') WHERE PrimaryImage LIKE '/images/products/%'`,
+    `UPDATE Products SET PrimaryImage = '/uploads/products/19-bat-an-gom-su-chan-go-chong-truot/1.jpg' WHERE PrimaryImage LIKE '/images/prod-%'`,
+    `UPDATE OrderItems SET ProductImage = REPLACE(ProductImage, '/images/products/', '/uploads/products/') WHERE ProductImage LIKE '/images/products/%'`,
+    `UPDATE OrderItems SET ProductImage = '/uploads/products/19-bat-an-gom-su-chan-go-chong-truot/1.jpg' WHERE ProductImage LIKE '/images/prod-%'`,
+    `UPDATE UserCartItems SET ProductImage = REPLACE(ProductImage, '/images/products/', '/uploads/products/') WHERE ProductImage LIKE '/images/products/%'`,
+    `UPDATE UserCartItems SET ProductImage = '/uploads/products/19-bat-an-gom-su-chan-go-chong-truot/1.jpg' WHERE ProductImage LIKE '/images/prod-%'`,
+  ];
+
+  for (const sql of statements) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      await pool.query(sql);
+    } catch {
+      // Ignore if a table has not been seeded yet or in mock test pools
+    }
+  }
+}
+
 async function runEnsureSchema(pool) {
   await ensureUserCartItemsTable(pool);
 
@@ -150,6 +170,7 @@ async function runEnsureSchema(pool) {
   }
 
   await ensureOrdersStatusCheckConstraint(pool);
+  await migrateLegacyImageUrls(pool);
   return true;
 }
 

@@ -497,7 +497,7 @@ describe('PetsFriend Full Backend & REST API Integration Suite (PORT 5062)', () 
           priceNum: 200000,
           originalPriceNum: 250000,
           stockCount: 5,
-          image: '/images/prod-chicken-pate.jpg',
+          image: '/uploads/products/03-pate-feline-feast-ga-ca-ngu/1.jpg',
           isFeatured: true,
         },
       });
@@ -516,7 +516,7 @@ describe('PetsFriend Full Backend & REST API Integration Suite (PORT 5062)', () 
           name: 'Sản phẩm trùng SKU',
           category: 'food',
           priceNum: 150000,
-          image: '/images/prod-chicken-pate.jpg',
+          image: '/uploads/products/03-pate-feline-feast-ga-ca-ngu/1.jpg',
         },
       });
       assert.equal(dupRes.status, 409);
@@ -530,7 +530,7 @@ describe('PetsFriend Full Backend & REST API Integration Suite (PORT 5062)', () 
           name: 'Sản phẩm sai danh mục',
           category: 'non-existent-category',
           priceNum: 150000,
-          image: '/images/prod-chicken-pate.jpg',
+          image: '/uploads/products/03-pate-feline-feast-ga-ca-ngu/1.jpg',
         },
       });
       assert.equal(badCatRes.status, 400);
@@ -724,7 +724,7 @@ describe('PetsFriend Full Backend & REST API Integration Suite (PORT 5062)', () 
             {
               productId: TEST_PRODUCT_ID,
               name: 'Bánh thưởng E2E Cá Hồi',
-              image: '/images/prod-chicken-pate.jpg',
+              image: '/uploads/products/03-pate-feline-feast-ga-ca-ngu/1.jpg',
               price: 200000,
               quantity: 50,
             },
@@ -754,7 +754,7 @@ describe('PetsFriend Full Backend & REST API Integration Suite (PORT 5062)', () 
             {
               productId: TEST_PRODUCT_ID,
               name: 'Bánh thưởng E2E Cá Hồi',
-              image: '/images/prod-chicken-pate.jpg',
+              image: '/uploads/products/03-pate-feline-feast-ga-ca-ngu/1.jpg',
               price: 1, // Tampered client price!
               quantity: 2,
             },

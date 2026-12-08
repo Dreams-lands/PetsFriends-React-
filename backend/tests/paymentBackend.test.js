@@ -178,7 +178,7 @@ describe('PetsFriend Payment Module Integration Suite (PORT 5064)', () => {
     await pool.query(
       `
         INSERT INTO Products (ProductId, Brand, Name, CategoryCode, PetType, Price, PrimaryImage, StockCount)
-        VALUES (?, 'TEST', 'Sản phẩm kiểm thử thanh toán', 'food', 'both', ?, '/images/prod-ceramic-bowl.jpg', ?)
+        VALUES (?, 'TEST', 'Sản phẩm kiểm thử thanh toán', 'food', 'both', ?, '/uploads/products/19-bat-an-gom-su-chan-go-chong-truot/1.jpg', ?)
       `,
       [TEST_PRODUCT_ID, TEST_PRODUCT_PRICE, TEST_PRODUCT_STOCK]
     );

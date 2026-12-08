@@ -190,10 +190,10 @@ function isLegacyOrStaleRemoteImage(
 ): boolean {
   const trimmed = (src || "").trim();
   if (!trimmed) return true;
-  if (trimmed.startsWith("/images/prod-")) return true;
+  if (trimmed.startsWith("/images/")) return true;
   if (
     trimmed.includes("images.unsplash.com") &&
-    Boolean(catalogImage && catalogImage.startsWith("/images/products/"))
+    Boolean(catalogImage && catalogImage.startsWith("/uploads/products/"))
   ) {
     return true;
   }
@@ -518,7 +518,7 @@ const HERO_BANNERS: Array<{
     desc: "Thuốc đặc trị nấm da, nhỏ gáy phòng ve rận và sữa tắm dưỡng lông dịu nhẹ cho chó mèo.",
     ctaLabel: "Xem thuốc & làm đẹp",
     ctaCategory: "hygiene",
-    image: "/images/hero-vet-banner.jpg",
+    image: "/uploads/products/hero-banners/hero-vet-banner.jpg",
     imageAlt:
       "Bộ sản phẩm thuốc trị nấm và sữa tắm chăm sóc da lông cho thú cưng",
   },
@@ -529,7 +529,7 @@ const HERO_BANNERS: Array<{
     desc: "Pate tươi nguyên miếng, hạt khô cân bằng dưỡng chất nhập khẩu chính ngạch.",
     ctaLabel: "Khám phá dinh dưỡng & pate",
     ctaCategory: "food",
-    image: "/images/hero-pate-banner.jpg",
+    image: "/uploads/products/hero-banners/hero-pate-banner.jpg",
     imageAlt: "Pate tươi và hạt dinh dưỡng cao cấp cho chó mèo",
   },
   {
@@ -539,7 +539,7 @@ const HERO_BANNERS: Array<{
     desc: "Quy trình tắm thảo mộc 7 bước chuẩn y khoa, cắt tỉa tạo kiểu và khách sạn giám sát 24/7.",
     ctaLabel: "Khám phá dịch vụ chăm sóc",
     ctaPage: "service",
-    image: "/images/hero-spa-banner.jpg",
+    image: "/uploads/products/hero-banners/hero-spa-banner.jpg",
     imageAlt: "Dịch vụ chăm sóc tắm gội và tạo kiểu chuẩn y khoa cho thú cưng",
   },
 ];

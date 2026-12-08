@@ -14,7 +14,7 @@ function createComprehensiveMockPool() {
         CategoryCode: 'food',
         CategoryName: 'Dinh dưỡng & Pate',
         Price: 389000,
-        PrimaryImage: '/images/products/01-hat-royal-canin-mini-adult/1.jpg',
+        PrimaryImage: '/uploads/products/01-hat-royal-canin-mini-adult/1.jpg',
         StockCount: 10,
         IsActive: 1,
       },
@@ -25,7 +25,7 @@ function createComprehensiveMockPool() {
         CategoryCode: 'backpack',
         CategoryName: 'Balo & Phụ kiện',
         Price: 145000,
-        PrimaryImage: '/images/products/30-bat-an-chong-nuot-nhanh-slow-feeder/1.jpg',
+        PrimaryImage: '/uploads/products/30-bat-an-chong-nuot-nhanh-slow-feeder/1.jpg',
         StockCount: 8,
         IsActive: 1,
       },
@@ -923,5 +923,27 @@ describe('Auth enforcement, Social OAuth, ChangePassword, Persistent Cart & Orde
     } finally {
       process.env.MAIL_DEV_LOG = prevDevLog;
     }
+  });
+
+  it('9. normalizes legacy /images paths and scans backend/uploads/products subfolders for gallery', () => {
+    const {
+      DEFAULT_PRODUCT_IMAGE,
+      normalizeProductImagePath,
+      buildProductGallery,
+    } = require('../src/utils/mappers');
+
+    assert.equal(
+      normalizeProductImagePath('/images/products/01-hat-royal-canin-mini-adult/1.jpg'),
+      '/uploads/products/01-hat-royal-canin-mini-adult/1.jpg'
+    );
+    assert.equal(
+      normalizeProductImagePath('/images/hero-vet-banner.jpg'),
+      '/uploads/products/hero-banners/hero-vet-banner.jpg'
+    );
+    assert.equal(normalizeProductImagePath('/images/prod-ceramic-bowl.jpg'), DEFAULT_PRODUCT_IMAGE);
+
+    const gallery = buildProductGallery('/uploads/products/01-hat-royal-canin-mini-adult/1.jpg');
+    assert.equal(gallery.length, 4);
+    assert.ok(gallery.every((u) => u.startsWith('/uploads/products/01-hat-royal-canin-mini-adult/')));
   });
 });

@@ -1,5 +1,11 @@
 const { poolPromise } = require('../../../api/db');
-const { mapProductRow, mapReviewRow, parseMoneyNumber } = require('../utils/mappers');
+const {
+  DEFAULT_PRODUCT_IMAGE,
+  mapProductRow,
+  mapReviewRow,
+  normalizeProductImagePath,
+  parseMoneyNumber,
+} = require('../utils/mappers');
 const { AppError } = require('../services/userService');
 
 function mapCategoryRow(row) {
@@ -428,9 +434,9 @@ async function createProduct(body = {}) {
       : parseMoneyNumber(rawOrig);
   const originalPrice = origNum !== null && origNum > priceNum ? origNum : null;
 
-  const primaryImage = String(
-    body.image || body.primaryImage || '/images/prod-ceramic-bowl.jpg'
-  ).trim();
+  const primaryImage = normalizeProductImagePath(
+    body.image || body.primaryImage || DEFAULT_PRODUCT_IMAGE
+  );
   const sizesStr = Array.isArray(body.sizes)
     ? body.sizes.map((s) => String(s).trim()).filter(Boolean).join(', ') || 'Tiêu chuẩn'
     : String(body.sizes || body.packSize || 'Tiêu chuẩn').trim();
@@ -615,8 +621,8 @@ async function updateProduct(productId, body = {}) {
   const rawImage = body.image !== undefined ? body.image : body.primaryImage;
   const mergedImage =
     rawImage !== undefined
-      ? String(rawImage || '').trim() || existing.PrimaryImage
-      : existing.PrimaryImage;
+      ? normalizeProductImagePath(rawImage || existing.PrimaryImage)
+      : normalizeProductImagePath(existing.PrimaryImage);
 
   let mergedStockCount = Number(existing.StockCount || 0);
   if (body.stockCount !== undefined) {

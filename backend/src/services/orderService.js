@@ -1,10 +1,12 @@
 const crypto = require('crypto');
 const { poolPromise } = require('../../../api/db');
 const {
+  DEFAULT_PRODUCT_IMAGE,
   mapOrderRow,
   mapProductRow,
   normalizePaymentMethodCode,
   normalizePhoneDigits,
+  normalizeProductImagePath,
 } = require('../utils/mappers');
 const { AppError } = require('../services/userService');
 const emailService = require('./emailService');
@@ -566,12 +568,12 @@ async function createOrder(body = {}, requester = null) {
         const prodName = String(
           item.productName || item.name || prodRow.Name || 'Sản phẩm PetsFriend'
         ).trim();
-        const prodImage = String(
+        const prodImage = normalizeProductImagePath(
           item.productImage ||
             item.image ||
             prodRow.PrimaryImage ||
-            '/images/prod-ceramic-bowl.jpg'
-        ).trim();
+            DEFAULT_PRODUCT_IMAGE
+        );
         const variantLabel = String(
           item.variantLabel || item.variant || item.desc || 'Tiêu chuẩn'
         ).trim();
@@ -593,9 +595,9 @@ async function createOrder(body = {}, requester = null) {
         const prodName = String(
           item.productName || item.name || 'Sản phẩm PetsFriend'
         ).trim();
-        const prodImage = String(
-          item.productImage || item.image || '/images/prod-ceramic-bowl.jpg'
-        ).trim();
+        const prodImage = normalizeProductImagePath(
+          item.productImage || item.image || DEFAULT_PRODUCT_IMAGE
+        );
         const variantLabel = String(
           item.variantLabel || item.variant || item.desc || 'Tiêu chuẩn'
         ).trim();
@@ -1258,8 +1260,8 @@ async function getAnalyticsOverview() {
     productId: r.productId || null,
     name: r.productName,
     productName: r.productName,
-    image: r.productImage,
-    productImage: r.productImage,
+    image: normalizeProductImagePath(r.productImage),
+    productImage: normalizeProductImagePath(r.productImage),
     soldQuantity: Number(r.soldQuantity || 0),
     revenue: Number(r.totalRevenue || 0),
   }));

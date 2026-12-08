@@ -26,7 +26,6 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '6mb' }));
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
-app.use('/images', express.static(path.join(__dirname, '../../frontend/public/images')));
 
 app.get('/api/health', (req, res) => {
   res.json({ success: true, data: { status: 'ok', message: 'QLThuCung API is running' } });

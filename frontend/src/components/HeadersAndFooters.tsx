@@ -732,69 +732,6 @@ export const PetHubHeader: React.FC<FullHeaderProps> = ({
                   )}
                 </div>
 
-                {/* Tin tức (+) */}
-                <div>
-                  <div className="flex items-center justify-between px-4 py-3 hover:bg-[#fafafa] dark:hover:bg-[#27272a] transition">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileDrawerOpen(false);
-                        onNavigate('home');
-                      }}
-                      className="flex-1 text-left text-[14px] font-medium hover:text-[#0667d0] cursor-pointer"
-                    >
-                      Tin tức
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => toggleSection('news')}
-                      aria-expanded={Boolean(expandedSections['news'])}
-                      aria-label="Mở rộng mục Tin tức"
-                      className="w-8 h-8 rounded-lg flex items-center justify-center text-[#71717a] dark:text-[#a1a1aa] hover:text-[#18181b] dark:hover:text-white cursor-pointer shrink-0"
-                    >
-                      {expandedSections['news'] ? (
-                        <Minus className="w-4 h-4 font-bold" />
-                      ) : (
-                        <Plus className="w-4 h-4 font-bold" />
-                      )}
-                    </button>
-                  </div>
-                  {expandedSections['news'] && (
-                    <div className="bg-[#fcfcfd] dark:bg-[#1e1e24] pl-7 pr-4 py-1.5 space-y-2 border-t border-[#f4f4f5] dark:border-[#27272a] text-[13px] text-[#52525b] dark:text-[#d4d4d8]">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMobileDrawerOpen(false);
-                          onNavigate('home');
-                        }}
-                        className="w-full text-left py-1 hover:text-[#0667d0] cursor-pointer block"
-                      >
-                        • Cẩm nang chăm sóc thú cưng
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMobileDrawerOpen(false);
-                          onNavigate('home');
-                        }}
-                        className="w-full text-left py-1 hover:text-[#0667d0] cursor-pointer block"
-                      >
-                        • Dinh dưỡng khoa học cho chó mèo
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMobileDrawerOpen(false);
-                          onNavigate('home');
-                        }}
-                        className="w-full text-left py-1 hover:text-[#0667d0] cursor-pointer block"
-                      >
-                        • Sự kiện &amp; Cộng đồng PetsFriend
-                      </button>
-                    </div>
-                  )}
-                </div>
-
                 {/* Liên hệ */}
                 <button
                   type="button"
