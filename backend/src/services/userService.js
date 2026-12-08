@@ -821,75 +821,16 @@ async function verifyGoogleCredentials({ idToken, accessToken }) {
   };
 }
 
-async function verifyFacebookCredentials({ accessToken }) {
-  const appId = String(process.env.FACEBOOK_APP_ID || '').trim();
-  const appSecret = String(process.env.FACEBOOK_APP_SECRET || '').trim();
-  if (!appId || !appSecret) {
-    throw new AppError(
-      'Chưa cấu hình FACEBOOK_APP_ID hoặc FACEBOOK_APP_SECRET trên máy chủ.',
-      400
-    );
-  }
-
-  const cleanAccessToken = String(accessToken || '').trim();
-  if (!cleanAccessToken) {
-    throw new AppError('Vui lòng cung cấp Facebook access token để đăng nhập.', 400);
-  }
-
-  const appAccessToken = `${appId}|${appSecret}`;
-  const { ok: debugOk, data: debugJson } = await fetchJsonStrict(
-    `https://graph.facebook.com/debug_token?input_token=${encodeURIComponent(cleanAccessToken)}&access_token=${encodeURIComponent(appAccessToken)}`,
-    {},
-    'Facebook'
-  );
-  const debugData = debugJson && debugJson.data;
-  if (
-    !debugOk ||
-    !debugData ||
-    !debugData.is_valid ||
-    String(debugData.app_id || '') !== appId
-  ) {
-    throw new AppError('Token Facebook không hợp lệ hoặc đã hết hạn.', 401);
-  }
-
-  const { ok: meOk, data: profile } = await fetchJsonStrict(
-    `https://graph.facebook.com/me?fields=id,name,email&access_token=${encodeURIComponent(cleanAccessToken)}`,
-    {},
-    'Facebook'
-  );
-  if (!meOk || !profile || !profile.id) {
-    throw new AppError('Không thể lấy thông tin hồ sơ từ Facebook.', 401);
-  }
-
-  const email = String(profile.email || '').trim();
-  if (!email || !isValidEmail(email)) {
-    throw new AppError(
-      'Tài khoản Facebook chưa cấp quyền Email. Vui lòng bật chia sẻ Email hoặc đăng ký bằng Email.',
-      400
-    );
-  }
-
-  return {
-    provider: 'facebook',
-    providerId: String(profile.id),
-    email,
-    fullName: String(profile.name || '').trim() || email.split('@')[0],
-  };
-}
-
 async function socialLogin(payload = {}) {
   const provider = String(payload?.provider || '').trim().toLowerCase();
-  if (provider !== 'google' && provider !== 'facebook') {
+  if (provider !== 'google') {
     throw new AppError(
-      'Nhà cung cấp đăng nhập không hợp lệ (chỉ hỗ trợ google hoặc facebook).',
+      'Nhà cung cấp đăng nhập không hợp lệ (hiện chỉ hỗ trợ google).',
       400
     );
   }
 
-  const verifiedProfile =
-    provider === 'google'
-      ? await verifyGoogleCredentials(payload)
-      : await verifyFacebookCredentials(payload);
+  const verifiedProfile = await verifyGoogleCredentials(payload);
 
   const pool = await poolPromise;
   const [existingRows] = await pool.query(

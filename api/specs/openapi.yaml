@@ -505,7 +505,7 @@ paths:
   /auth/social:
     post:
       tags: [Auth & Users]
-      summary: Dang nhap hoac dang ky bang Google / Facebook OAuth (xac minh token that)
+      summary: Dang nhap hoac dang ky bang Google OAuth (xac minh token that)
       requestBody:
         required: true
         content:
@@ -516,7 +516,7 @@ paths:
               properties:
                 provider:
                   type: string
-                  enum: [google, facebook]
+                  enum: [google]
                 idToken:
                   type: string
                 accessToken:
@@ -525,7 +525,7 @@ paths:
         "200":
           description: Dang nhap thanh cong
         "400":
-          description: Thieu cau hinh OAuth hoac Facebook khong cap quyen Email
+          description: Thieu cau hinh OAuth hoac Google khong hop le
         "401":
           description: Token khong hop le
         "403":

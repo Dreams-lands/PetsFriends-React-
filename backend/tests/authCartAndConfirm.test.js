@@ -630,7 +630,7 @@ describe('Auth enforcement, Social OAuth, ChangePassword, Persistent Cart & Orde
     assert.ok(newLogin.data.token);
   });
 
-  it('4. socialLogin validates env config, verifies Google/Facebook tokens, creates/links users, and lets social user set first local password', async () => {
+  it('4. socialLogin validates env config, verifies Google token, creates/links users, rejects non-Google, and lets user set first local password', async () => {
     process.env.GOOGLE_CLIENT_ID = '';
     const missingGoogleCfg = await req('/api/auth/social', {
       method: 'POST',
@@ -638,17 +638,13 @@ describe('Auth enforcement, Social OAuth, ChangePassword, Persistent Cart & Orde
     });
     assert.equal(missingGoogleCfg.status, 400);
 
-    process.env.FACEBOOK_APP_ID = '';
-    process.env.FACEBOOK_APP_SECRET = '';
-    const missingFbCfg = await req('/api/auth/social', {
+    const unsupportedProvider = await req('/api/auth/social', {
       method: 'POST',
       body: { provider: 'facebook', accessToken: 'fake' },
     });
-    assert.equal(missingFbCfg.status, 400);
+    assert.equal(unsupportedProvider.status, 400);
 
     process.env.GOOGLE_CLIENT_ID = 'google-client-123.apps.googleusercontent.com';
-    process.env.FACEBOOK_APP_ID = 'fb-app-123';
-    process.env.FACEBOOK_APP_SECRET = 'fb-secret-xyz';
 
     globalThis.fetch = async (url, opts) => {
       const s = String(url);
@@ -661,24 +657,6 @@ describe('Auth enforcement, Social OAuth, ChangePassword, Persistent Cart & Orde
             email_verified: 'true',
             name: 'Google Pet Lover',
           }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
-        );
-      }
-      if (s.startsWith('https://graph.facebook.com/debug_token')) {
-        return new Response(
-          JSON.stringify({ data: { is_valid: true, app_id: 'fb-app-123' } }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
-        );
-      }
-      if (s.includes('graph.facebook.com/me') && s.includes('no-email-token')) {
-        return new Response(
-          JSON.stringify({ id: 'fb-no-email', name: 'FB No Email' }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
-        );
-      }
-      if (s.includes('graph.facebook.com/me') && s.includes('valid-fb-token')) {
-        return new Response(
-          JSON.stringify({ id: 'fb-user-1', name: 'FB Pet Lover', email: 'fb.user@gmail.com' }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         );
       }
@@ -712,34 +690,14 @@ describe('Auth enforcement, Social OAuth, ChangePassword, Persistent Cart & Orde
     });
     assert.equal(localLoginAfter.status, 200);
 
-    // Facebook missing email returns exact error
-    const fbNoEmail = await req('/api/auth/social', {
+    // Banned Google user blocked with 403
+    const gUserRow = mockPool.state.users.find((u) => u.Email === 'google.user@gmail.com');
+    gUserRow.Status = 'banned';
+    const gBanned = await req('/api/auth/social', {
       method: 'POST',
-      body: { provider: 'facebook', accessToken: 'no-email-token' },
+      body: { provider: 'google', idToken: 'valid-google-id-token' },
     });
-    assert.equal(fbNoEmail.status, 400);
-    assert.equal(
-      fbNoEmail.data.message,
-      'Tài khoản Facebook chưa cấp quyền Email. Vui lòng bật chia sẻ Email hoặc đăng ký bằng Email.'
-    );
-
-    // Facebook valid login
-    const fbOk = await req('/api/auth/social', {
-      method: 'POST',
-      body: { provider: 'facebook', accessToken: 'valid-fb-token' },
-    });
-    assert.equal(fbOk.status, 200);
-    assert.equal(fbOk.data.user.authProvider, 'facebook');
-    assert.equal(fbOk.data.user.hasLocalPassword, false);
-
-    // Banned user blocked with 403
-    const fbUserRow = mockPool.state.users.find((u) => u.Email === 'fb.user@gmail.com');
-    fbUserRow.Status = 'banned';
-    const fbBanned = await req('/api/auth/social', {
-      method: 'POST',
-      body: { provider: 'facebook', accessToken: 'valid-fb-token' },
-    });
-    assert.equal(fbBanned.status, 403);
+    assert.equal(gBanned.status, 403);
   });
 
   it('5. Persistent cart supports GET, PUT (latest Products info), POST /merge (sums variants), and DELETE', async () => {

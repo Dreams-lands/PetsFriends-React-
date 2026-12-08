@@ -1084,7 +1084,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                 <p className="text-sm text-[#52657a] mt-1">
                   {hasLocalPassword
                     ? 'Để bảo mật tài khoản, vui lòng không chia sẻ mật khẩu cho người khác.'
-                    : 'Tài khoản đăng nhập qua Google/Facebook chưa có mật khẩu riêng. Thiết lập mật khẩu để đăng nhập trực tiếp bằng Email.'}
+                    : 'Tài khoản đăng nhập qua Google chưa có mật khẩu riêng. Thiết lập mật khẩu để đăng nhập trực tiếp bằng Email.'}
                 </p>
               </div>
 

@@ -1,6 +1,20 @@
 const { poolPromise } = require('../../../api/db');
 const { formatCurrency } = require('../utils/mappers');
 const { AppError } = require('./userService');
+const { ensureSchema } = require('../utils/ensureSchema');
+
+async function withCartTableRetry(operation) {
+  try {
+    return await operation();
+  } catch (err) {
+    if (err && (err.code === 'ER_NO_SUCH_TABLE' || err.errno === 1146)) {
+      const pool = await poolPromise;
+      await ensureSchema(pool);
+      return operation();
+    }
+    throw err;
+  }
+}
 
 const CATEGORY_LABELS = {
   food: 'Dinh dưỡng & Pate',
@@ -156,144 +170,152 @@ function mapCartRow(row, prod) {
 }
 
 async function getCart(userId, connOverride = null) {
-  const uid = validateUserId(userId);
-  const db = connOverride || (await poolPromise);
+  return withCartTableRetry(async () => {
+    const uid = validateUserId(userId);
+    const db = connOverride || (await poolPromise);
 
-  const [rows] = await db.query(
-    `
-      SELECT CartItemId, UserId, ProductId, VariantLabel, ProductName, ProductImage, UnitPrice, Quantity, UpdatedAt
-      FROM UserCartItems
-      WHERE UserId = ?
-      ORDER BY UpdatedAt DESC, CartItemId DESC
-    `,
-    [uid]
-  );
+    const [rows] = await db.query(
+      `
+        SELECT CartItemId, UserId, ProductId, VariantLabel, ProductName, ProductImage, UnitPrice, Quantity, UpdatedAt
+        FROM UserCartItems
+        WHERE UserId = ?
+        ORDER BY UpdatedAt DESC, CartItemId DESC
+      `,
+      [uid]
+    );
 
-  if (rows.length === 0) return [];
+    if (rows.length === 0) return [];
 
-  const prodMap = await loadProductsMap(
-    db,
-    rows.map((r) => r.ProductId)
-  );
+    const prodMap = await loadProductsMap(
+      db,
+      rows.map((r) => r.ProductId)
+    );
 
-  return rows.map((row) => mapCartRow(row, prodMap.get(String(row.ProductId).toLowerCase()) || null));
+    return rows.map((row) => mapCartRow(row, prodMap.get(String(row.ProductId).toLowerCase()) || null));
+  });
 }
 
 async function saveCart(userId, rawItems = []) {
-  const uid = validateUserId(userId);
-  const items = normalizeIncomingItems(rawItems);
-  const pool = await poolPromise;
-  const conn = await pool.getConnection();
+  return withCartTableRetry(async () => {
+    const uid = validateUserId(userId);
+    const items = normalizeIncomingItems(rawItems);
+    const pool = await poolPromise;
+    const conn = await pool.getConnection();
 
-  try {
-    await conn.beginTransaction();
+    try {
+      await conn.beginTransaction();
 
-    const prodMap = await loadProductsMap(
-      conn,
-      items.map((it) => it.productId)
-    );
-
-    await conn.query('DELETE FROM UserCartItems WHERE UserId = ?', [uid]);
-
-    for (const item of items) {
-      const resolved = resolveItemWithProduct(
-        item,
-        prodMap.get(item.productId.toLowerCase()) || null
+      const prodMap = await loadProductsMap(
+        conn,
+        items.map((it) => it.productId)
       );
-      // eslint-disable-next-line no-await-in-loop
-      await conn.query(
-        `
-          INSERT INTO UserCartItems (
-            UserId, ProductId, VariantLabel, ProductName, ProductImage, UnitPrice, Quantity
-          )
-          VALUES (?, ?, ?, ?, ?, ?, ?)
-        `,
-        [
-          uid,
-          resolved.productId,
-          resolved.variantLabel,
-          resolved.productName,
-          resolved.productImage,
-          resolved.unitPrice,
-          resolved.quantity,
-        ]
-      );
+
+      await conn.query('DELETE FROM UserCartItems WHERE UserId = ?', [uid]);
+
+      for (const item of items) {
+        const resolved = resolveItemWithProduct(
+          item,
+          prodMap.get(item.productId.toLowerCase()) || null
+        );
+        // eslint-disable-next-line no-await-in-loop
+        await conn.query(
+          `
+            INSERT INTO UserCartItems (
+              UserId, ProductId, VariantLabel, ProductName, ProductImage, UnitPrice, Quantity
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+          `,
+          [
+            uid,
+            resolved.productId,
+            resolved.variantLabel,
+            resolved.productName,
+            resolved.productImage,
+            resolved.unitPrice,
+            resolved.quantity,
+          ]
+        );
+      }
+
+      await conn.commit();
+      return getCart(uid);
+    } catch (err) {
+      await conn.rollback().catch(() => {});
+      throw err;
+    } finally {
+      conn.release();
     }
-
-    await conn.commit();
-    return getCart(uid);
-  } catch (err) {
-    await conn.rollback().catch(() => {});
-    throw err;
-  } finally {
-    conn.release();
-  }
+  });
 }
 
 async function mergeCart(userId, rawItems = []) {
-  const uid = validateUserId(userId);
-  const items = normalizeIncomingItems(rawItems);
-  if (items.length === 0) {
-    return getCart(uid);
-  }
-
-  const pool = await poolPromise;
-  const conn = await pool.getConnection();
-
-  try {
-    await conn.beginTransaction();
-
-    const prodMap = await loadProductsMap(
-      conn,
-      items.map((it) => it.productId)
-    );
-
-    for (const item of items) {
-      const resolved = resolveItemWithProduct(
-        item,
-        prodMap.get(item.productId.toLowerCase()) || null
-      );
-      // eslint-disable-next-line no-await-in-loop
-      await conn.query(
-        `
-          INSERT INTO UserCartItems (
-            UserId, ProductId, VariantLabel, ProductName, ProductImage, UnitPrice, Quantity
-          )
-          VALUES (?, ?, ?, ?, ?, ?, ?)
-          ON DUPLICATE KEY UPDATE
-            ProductName = VALUES(ProductName),
-            ProductImage = VALUES(ProductImage),
-            UnitPrice = VALUES(UnitPrice),
-            Quantity = LEAST(999, Quantity + VALUES(Quantity)),
-            UpdatedAt = CURRENT_TIMESTAMP
-        `,
-        [
-          uid,
-          resolved.productId,
-          resolved.variantLabel,
-          resolved.productName,
-          resolved.productImage,
-          resolved.unitPrice,
-          resolved.quantity,
-        ]
-      );
+  return withCartTableRetry(async () => {
+    const uid = validateUserId(userId);
+    const items = normalizeIncomingItems(rawItems);
+    if (items.length === 0) {
+      return getCart(uid);
     }
 
-    await conn.commit();
-    return getCart(uid);
-  } catch (err) {
-    await conn.rollback().catch(() => {});
-    throw err;
-  } finally {
-    conn.release();
-  }
+    const pool = await poolPromise;
+    const conn = await pool.getConnection();
+
+    try {
+      await conn.beginTransaction();
+
+      const prodMap = await loadProductsMap(
+        conn,
+        items.map((it) => it.productId)
+      );
+
+      for (const item of items) {
+        const resolved = resolveItemWithProduct(
+          item,
+          prodMap.get(item.productId.toLowerCase()) || null
+        );
+        // eslint-disable-next-line no-await-in-loop
+        await conn.query(
+          `
+            INSERT INTO UserCartItems (
+              UserId, ProductId, VariantLabel, ProductName, ProductImage, UnitPrice, Quantity
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE
+              ProductName = VALUES(ProductName),
+              ProductImage = VALUES(ProductImage),
+              UnitPrice = VALUES(UnitPrice),
+              Quantity = LEAST(999, Quantity + VALUES(Quantity)),
+              UpdatedAt = CURRENT_TIMESTAMP
+          `,
+          [
+            uid,
+            resolved.productId,
+            resolved.variantLabel,
+            resolved.productName,
+            resolved.productImage,
+            resolved.unitPrice,
+            resolved.quantity,
+          ]
+        );
+      }
+
+      await conn.commit();
+      return getCart(uid);
+    } catch (err) {
+      await conn.rollback().catch(() => {});
+      throw err;
+    } finally {
+      conn.release();
+    }
+  });
 }
 
 async function clearCart(userId) {
-  const uid = validateUserId(userId);
-  const pool = await poolPromise;
-  await pool.query('DELETE FROM UserCartItems WHERE UserId = ?', [uid]);
-  return [];
+  return withCartTableRetry(async () => {
+    const uid = validateUserId(userId);
+    const pool = await poolPromise;
+    await pool.query('DELETE FROM UserCartItems WHERE UserId = ?', [uid]);
+    return [];
+  });
 }
 
 module.exports = {

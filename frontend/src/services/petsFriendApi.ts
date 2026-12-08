@@ -337,7 +337,7 @@ export const petsFriendApi = {
   },
 
   socialLogin: async (payload: {
-    provider: "google" | "facebook";
+    provider: "google";
     idToken?: string;
     accessToken?: string;
   }): Promise<{

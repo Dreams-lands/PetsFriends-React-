@@ -128,12 +128,6 @@ interface GoogleTokenResponse {
   error?: string;
 }
 
-interface FacebookLoginResponse {
-  authResponse?: {
-    accessToken?: string;
-  };
-}
-
 declare global {
   interface Window {
     google?: {
@@ -148,28 +142,14 @@ declare global {
         };
       };
     };
-    FB?: {
-      init: (opts: {
-        appId: string;
-        cookie?: boolean;
-        xfbml?: boolean;
-        version: string;
-      }) => void;
-      login: (
-        cb: (resp: FacebookLoginResponse) => void,
-        opts?: { scope?: string },
-      ) => void;
-    };
-    fbAsyncInit?: () => void;
   }
 }
 
 const GOOGLE_CLIENT_ID = (
   import.meta.env.VITE_GOOGLE_CLIENT_ID || ""
 ).trim();
-const FACEBOOK_APP_ID = (import.meta.env.VITE_FACEBOOK_APP_ID || "").trim();
 const MISSING_OAUTH_CONFIG_MSG =
-  "Chưa cấu hình VITE_GOOGLE_CLIENT_ID / VITE_FACEBOOK_APP_ID trong file .env để đăng nhập Google/Facebook thật.";
+  "Chưa cấu hình VITE_GOOGLE_CLIENT_ID trong file .env để đăng nhập Google.";
 
 const loadedScriptPromises = new Map<string, Promise<void>>();
 function loadExternalScript(src: string, id: string): Promise<void> {
@@ -391,6 +371,58 @@ const savePendingIntent = (intent: PendingIntent | null): void => {
   }
 };
 
+const getCartCacheKey = (userId: number) => `petsfriend_cart_u_${userId}`;
+const getCartDirtyKey = (userId: number) => `petsfriend_cart_dirty_u_${userId}`;
+
+const loadCachedUserCart = (userId?: number | null): CartItem[] => {
+  if (typeof window === "undefined" || !userId) return [];
+  try {
+    const raw = window.localStorage.getItem(getCartCacheKey(userId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as CartItem[]) : [];
+  } catch {
+    return [];
+  }
+};
+
+const saveCachedUserCart = (
+  userId?: number | null,
+  items: CartItem[] = [],
+  dirty?: boolean,
+): void => {
+  if (typeof window === "undefined" || !userId) return;
+  try {
+    window.localStorage.setItem(getCartCacheKey(userId), JSON.stringify(items));
+    if (dirty === true) {
+      window.localStorage.setItem(getCartDirtyKey(userId), "1");
+    } else if (dirty === false) {
+      window.localStorage.removeItem(getCartDirtyKey(userId));
+    }
+  } catch {
+    // ignore storage errors
+  }
+};
+
+const hasDirtyUserCart = (userId?: number | null): boolean => {
+  if (typeof window === "undefined" || !userId) return false;
+  try {
+    return window.localStorage.getItem(getCartDirtyKey(userId)) === "1";
+  } catch {
+    return false;
+  }
+};
+
+const clearCachedUserCart = (userId?: number | null): void => {
+  if (typeof window === "undefined" || !userId) return;
+  try {
+    window.localStorage.removeItem(getCartCacheKey(userId));
+    window.localStorage.removeItem(getCartDirtyKey(userId));
+  } catch {
+    // ignore storage errors
+  }
+};
+
 const loadSavedAuthUser = (): AuthUserDto | null => {
   if (typeof window === "undefined") return null;
   try {
@@ -512,7 +544,15 @@ const HERO_BANNERS: Array<{
   },
 ];
 
-const TODAY_ISO = new Date().toISOString().slice(0, 10);
+const getLocalIsoToday = (): string => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+};
+
+const TODAY_ISO = getLocalIsoToday();
 
 const CATEGORY_SLUGS: Record<Exclude<ProductCategory, "spa">, string> = {
   food: "dinh-duong",
@@ -912,8 +952,10 @@ export function App() {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Cart & Order State
-  const [cartItems, setCartItems] = useState<CartItem[]>([]);
-  const cartItemsRef = useRef<CartItem[]>([]);
+  const [cartItems, setCartItems] = useState<CartItem[]>(() =>
+    loadCachedUserCart(initialSavedUser?.userId),
+  );
+  const cartItemsRef = useRef<CartItem[]>(cartItems);
   useEffect(() => {
     cartItemsRef.current = cartItems;
   }, [cartItems]);
@@ -953,9 +995,7 @@ export function App() {
     order: null,
   });
   const confirmAttemptedKeyRef = useRef<string | null>(null);
-  const [socialLoading, setSocialLoading] = useState<
-    "google" | "facebook" | null
-  >(null);
+  const [socialLoading, setSocialLoading] = useState<"google" | null>(null);
   const [activeQrSession, setActiveQrSession] =
     useState<OnlinePaymentSessionDto | null>(null);
   const [qrSessionMeta, setQrSessionMeta] = useState<{
@@ -1109,36 +1149,13 @@ export function App() {
     void syncBackendData(isLoggedIn);
   }, [syncBackendData, isLoggedIn]);
 
-  // Preload Google/Facebook SDKs khi có cấu hình .env để tránh bị chặn popup khi bấm
+  // Preload Google GIS SDK khi có cấu hình .env để tránh bị chặn popup khi bấm
   useEffect(() => {
     if (GOOGLE_CLIENT_ID) {
       void loadExternalScript(
         "https://accounts.google.com/gsi/client",
         "google-gsi-sdk",
       ).catch(() => {});
-    }
-    if (FACEBOOK_APP_ID) {
-      window.fbAsyncInit = () => {
-        window.FB?.init({
-          appId: FACEBOOK_APP_ID,
-          cookie: true,
-          xfbml: false,
-          version: "v21.0",
-        });
-      };
-      void loadExternalScript(
-        "https://connect.facebook.net/vi_VN/sdk.js",
-        "facebook-jssdk",
-      )
-        .then(() => {
-          window.FB?.init({
-            appId: FACEBOOK_APP_ID,
-            cookie: true,
-            xfbml: false,
-            version: "v21.0",
-          });
-        })
-        .catch(() => {});
     }
   }, []);
 
@@ -1258,12 +1275,18 @@ export function App() {
     if (!isLoggedIn || !currentUserId || !getStoredAuthToken()) return;
     let active = true;
     const shouldFetchCart = cartHydratedForUserRef.current !== currentUserId;
+    const cachedCart = shouldFetchCart ? loadCachedUserCart(currentUserId) : [];
+    const dirtyLocal = shouldFetchCart && hasDirtyUserCart(currentUserId);
 
     const loadMemberData = async () => {
       const [addrRes, myOrdRes, cartRes] = await Promise.allSettled([
         petsFriendApi.getAddresses(currentUserId),
         petsFriendApi.getOrders({ userId: currentUserId }),
-        shouldFetchCart ? petsFriendApi.getCart() : Promise.resolve(null),
+        shouldFetchCart
+          ? dirtyLocal
+            ? petsFriendApi.saveCart(cachedCart)
+            : petsFriendApi.getCart()
+          : Promise.resolve(null),
       ]);
 
       if (!active) return;
@@ -1284,6 +1307,7 @@ export function App() {
         cartHydratedForUserRef.current = currentUserId;
         cartItemsRef.current = cartRes.value;
         setCartItems(cartRes.value);
+        saveCachedUserCart(currentUserId, cartRes.value, false);
       }
     };
 
@@ -1669,7 +1693,8 @@ export function App() {
     const nextItems = updater(cartItemsRef.current);
     cartItemsRef.current = nextItems;
     setCartItems(nextItems);
-    if (syncToServer) {
+    if (syncToServer && currentUserId) {
+      saveCachedUserCart(currentUserId, nextItems, true);
       const seq = ++cartSyncSeqRef.current;
       void petsFriendApi
         .saveCart(nextItems)
@@ -1677,10 +1702,11 @@ export function App() {
           if (cartSyncSeqRef.current === seq) {
             cartItemsRef.current = synced;
             setCartItems(synced);
+            saveCachedUserCart(currentUserId, synced, false);
           }
         })
         .catch(() => {
-          // keep optimistic local state if offline
+          // keep local backup flagged dirty so F5 retries syncing cleanly
         });
     }
     return nextItems;
@@ -1690,6 +1716,7 @@ export function App() {
     cartSyncSeqRef.current += 1;
     cartItemsRef.current = [];
     setCartItems([]);
+    saveCachedUserCart(currentUserId, [], false);
     if (getStoredAuthToken()) {
       void petsFriendApi.clearCart().catch(() => {});
     }
@@ -1757,12 +1784,14 @@ export function App() {
           const merged = await petsFriendApi.mergeCart([pendingCartItem]);
           cartItemsRef.current = merged;
           setCartItems(merged);
+          saveCachedUserCart(user.userId, merged, false);
         } catch {
           const merged = mergeCartItemsList(cartItemsRef.current, [
             pendingCartItem,
           ]);
           cartItemsRef.current = merged;
           setCartItems(merged);
+          saveCachedUserCart(user.userId, merged, true);
         }
         toastToShow = `${baseToast} Đã thêm "${matchedProduct.name}" vào giỏ hàng.`;
       }
@@ -1774,6 +1803,7 @@ export function App() {
         const serverCart = await petsFriendApi.getCart();
         cartItemsRef.current = serverCart;
         setCartItems(serverCart);
+        saveCachedUserCart(user.userId, serverCart, false);
       } catch {
         // ignore transient cart load error
       }
@@ -1912,17 +1942,21 @@ export function App() {
     }
   };
 
-  const finishSocialAuth = async (
-    provider: "google" | "facebook",
-    tokens: { idToken?: string; accessToken?: string },
-  ) => {
-    setSocialLoading(provider);
+  const finishGoogleAuth = async (tokens: {
+    idToken?: string;
+    accessToken?: string;
+  }) => {
+    setSocialLoading("google");
     setAuthPageError(null);
     try {
-      const res = await petsFriendApi.socialLogin({ provider, ...tokens });
+      const res = await petsFriendApi.socialLogin({
+        provider: "google",
+        ...tokens,
+      });
       saveAuthSession(res.user);
       setAddresses(res.addresses || []);
-      const def = (res.addresses || []).find((a) => a.isDefault) || res.addresses?.[0];
+      const def =
+        (res.addresses || []).find((a) => a.isDefault) || res.addresses?.[0];
       if (def) setShippingAddress(def.address);
       if (Array.isArray(res.wishlist)) {
         const nextLiked: Record<string, boolean> = {};
@@ -1932,112 +1966,61 @@ export function App() {
       await syncBackendData(true);
       await completeAuthRedirect(
         res.user,
-        `Đăng nhập ${provider === "google" ? "Google" : "Facebook"} thành công. Xin chào ${res.user.fullName}!`,
+        `Đăng nhập Google thành công. Xin chào ${res.user.fullName}!`,
       );
     } catch (err) {
       setAuthPageError(
-        getApiErrorMessage(
-          err,
-          `Không thể đăng nhập bằng ${provider === "google" ? "Google" : "Facebook"}.`,
-        ),
+        getApiErrorMessage(err, "Không thể đăng nhập bằng Google."),
       );
     } finally {
       setSocialLoading(null);
     }
   };
 
-  const handleOAuthClick = async (provider: "google" | "facebook") => {
+  const handleGoogleLoginClick = async () => {
     setAuthPageError(null);
-    if (provider === "google") {
-      if (!GOOGLE_CLIENT_ID) {
-        setAuthPageError(MISSING_OAUTH_CONFIG_MSG);
-        return;
-      }
-      try {
-        if (!window.google?.accounts?.oauth2) {
-          await loadExternalScript(
-            "https://accounts.google.com/gsi/client",
-            "google-gsi-sdk",
-          );
-        }
-        const oauth2 = window.google?.accounts?.oauth2;
-        if (!oauth2) {
-          setAuthPageError(
-            "Không thể khởi tạo Google Identity Services. Vui lòng thử lại.",
-          );
-          return;
-        }
-        setSocialLoading("google");
-        const tokenClient = oauth2.initTokenClient({
-          client_id: GOOGLE_CLIENT_ID,
-          scope: "openid email profile",
-          callback: (resp) => {
-            if (resp.access_token) {
-              void finishSocialAuth("google", {
-                accessToken: resp.access_token,
-              });
-            } else {
-              setSocialLoading(null);
-              setAuthPageError("Đăng nhập Google chưa được xác nhận.");
-            }
-          },
-          error_callback: () => {
-            setSocialLoading(null);
-            setAuthPageError("Bạn đã đóng cửa sổ đăng nhập Google.");
-          },
-        });
-        tokenClient.requestAccessToken({ prompt: "select_account" });
-      } catch (err) {
-        setSocialLoading(null);
-        setAuthPageError(
-          getApiErrorMessage(err, "Không thể kết nối tới Google OAuth."),
-        );
-      }
-      return;
-    }
-
-    if (!FACEBOOK_APP_ID) {
+    if (!GOOGLE_CLIENT_ID) {
       setAuthPageError(MISSING_OAUTH_CONFIG_MSG);
       return;
     }
     try {
-      if (!window.FB) {
+      if (!window.google?.accounts?.oauth2) {
         await loadExternalScript(
-          "https://connect.facebook.net/vi_VN/sdk.js",
-          "facebook-jssdk",
+          "https://accounts.google.com/gsi/client",
+          "google-gsi-sdk",
         );
-        window.FB?.init({
-          appId: FACEBOOK_APP_ID,
-          cookie: true,
-          xfbml: false,
-          version: "v21.0",
-        });
       }
-      const fb = window.FB;
-      if (!fb) {
-        setAuthPageError("Không thể khởi tạo Facebook SDK. Vui lòng thử lại.");
+      const oauth2 = window.google?.accounts?.oauth2;
+      if (!oauth2) {
+        setAuthPageError(
+          "Không thể khởi tạo Google Identity Services. Vui lòng thử lại.",
+        );
         return;
       }
-      setSocialLoading("facebook");
-      fb.login(
-        (resp) => {
-          if (resp?.authResponse?.accessToken) {
-            void finishSocialAuth("facebook", {
-              accessToken: resp.authResponse.accessToken,
+      setSocialLoading("google");
+      const tokenClient = oauth2.initTokenClient({
+        client_id: GOOGLE_CLIENT_ID,
+        scope: "openid email profile",
+        callback: (resp) => {
+          if (resp.access_token) {
+            void finishGoogleAuth({
+              accessToken: resp.access_token,
             });
           } else {
             setSocialLoading(null);
-            setAuthPageError(
-              "Bạn đã hủy đăng nhập Facebook hoặc chưa cấp quyền Email.",
-            );
+            setAuthPageError("Đăng nhập Google chưa được xác nhận.");
           }
         },
-        { scope: "email,public_profile" },
-      );
+        error_callback: () => {
+          setSocialLoading(null);
+          setAuthPageError("Bạn đã đóng cửa sổ đăng nhập Google.");
+        },
+      });
+      tokenClient.requestAccessToken({ prompt: "select_account" });
     } catch (err) {
       setSocialLoading(null);
       setAuthPageError(
-        getApiErrorMessage(err, "Không thể kết nối tới Facebook Login."),
+        getApiErrorMessage(err, "Không thể kết nối tới Google OAuth."),
       );
     }
   };
@@ -2080,6 +2063,7 @@ export function App() {
         savePendingIntent(null);
         setPendingResumeAction(null);
         setReturnPage("home");
+        clearCachedUserCart(currentUserId);
         cartHydratedForUserRef.current = null;
         cartItemsRef.current = [];
         setCartItems([]);
@@ -6413,12 +6397,12 @@ export function App() {
                         <div className="flex-1 border-t border-[#dfe6f0]" />
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
                         <button
                           type="button"
                           disabled={socialLoading !== null}
-                          onClick={() => void handleOAuthClick("google")}
-                          className="h-11 px-4 rounded-xl border border-[#dfe6f0] bg-white hover:bg-[#f8faff] text-[#17324d] text-[13px] font-bold flex items-center justify-center gap-2.5 cursor-pointer transition-colors disabled:opacity-60"
+                          onClick={() => void handleGoogleLoginClick()}
+                          className="w-full h-11 px-4 rounded-xl border border-[#dfe6f0] bg-white hover:bg-[#f8faff] text-[#17324d] text-[13px] font-bold flex items-center justify-center gap-2.5 cursor-pointer transition-colors disabled:opacity-60"
                         >
                           {socialLoading === "google" ? (
                             <Loader2 className="w-4 h-4 animate-spin text-[#0667d0]" />
@@ -6447,29 +6431,6 @@ export function App() {
                             </svg>
                           )}
                           <span>Tiếp tục với Google</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={socialLoading !== null}
-                          onClick={() => void handleOAuthClick("facebook")}
-                          className="h-11 px-4 rounded-xl border border-[#dfe6f0] bg-white hover:bg-[#f8faff] text-[#17324d] text-[13px] font-bold flex items-center justify-center gap-2.5 cursor-pointer transition-colors disabled:opacity-60"
-                        >
-                          {socialLoading === "facebook" ? (
-                            <Loader2 className="w-4 h-4 animate-spin text-[#1877F2]" />
-                          ) : (
-                            <svg
-                              aria-hidden="true"
-                              className="w-4 h-4 shrink-0"
-                              viewBox="0 0 24 24"
-                            >
-                              <path
-                                fill="#1877F2"
-                                d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073C0 18.1 4.388 23.094 10.125 24v-8.437H7.078v-3.49h3.047V9.412c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.49h-2.796V24C19.612 23.094 24 18.1 24 12.073Z"
-                              />
-                            </svg>
-                          )}
-                          <span>Tiếp tục với Facebook</span>
                         </button>
                       </div>
                     </div>

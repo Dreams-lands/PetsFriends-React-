@@ -60,8 +60,16 @@ async function ensureOrdersStatusCheckConstraint(pool) {
     for (const row of statusConstraints) {
       const cname = String(row.CONSTRAINT_NAME || '').trim();
       if (cname) {
-        // eslint-disable-next-line no-await-in-loop
-        await pool.query(`ALTER TABLE Orders DROP CHECK ${quoteIdentifier(cname)}`);
+        try {
+          // eslint-disable-next-line no-await-in-loop
+          await pool.query(`ALTER TABLE Orders DROP CHECK ${quoteIdentifier(cname)}`);
+        } catch (dropErr) {
+          // MariaDB requires DROP CONSTRAINT instead of DROP CHECK
+          if (dropErr && (dropErr.code === 'ER_PARSE_ERROR' || dropErr.errno === 1064)) {
+            // eslint-disable-next-line no-await-in-loop
+            await pool.query(`ALTER TABLE Orders DROP CONSTRAINT ${quoteIdentifier(cname)}`).catch(() => {});
+          }
+        }
       }
     }
 
@@ -73,10 +81,18 @@ async function ensureOrdersStatusCheckConstraint(pool) {
       `
     );
   } catch (err) {
-    if (err && (err.code === 'ER_UNKNOWN_TABLE' || err.errno === 1109)) {
+    if (
+      err &&
+      (err.code === 'ER_UNKNOWN_TABLE' ||
+        err.code === 'ER_BAD_TABLE_ERROR' ||
+        err.code === 'ER_PARSE_ERROR' ||
+        err.errno === 1109 ||
+        err.errno === 1051 ||
+        err.errno === 1064)
+    ) {
       return;
     }
-    throw err;
+    console.warn('[ensureOrdersStatusCheckConstraint]', err?.message || err);
   }
 }
 
@@ -112,19 +128,28 @@ async function ensureUserCartItemsTable(pool) {
 }
 
 async function runEnsureSchema(pool) {
-  await ensureColumns(pool, 'Users', [
-    { name: 'AuthProvider', definition: "VARCHAR(20) NOT NULL DEFAULT 'local'" },
-    { name: 'ProviderId', definition: 'VARCHAR(120) NULL' },
-    { name: 'HasLocalPassword', definition: 'TINYINT(1) NOT NULL DEFAULT 1' },
-  ]);
+  await ensureUserCartItemsTable(pool);
 
-  await ensureColumns(pool, 'Orders', [
-    { name: 'ConfirmToken', definition: 'VARCHAR(120) NULL' },
-    { name: 'CustomerConfirmedAt', definition: 'DATETIME NULL' },
-  ]);
+  try {
+    await ensureColumns(pool, 'Users', [
+      { name: 'AuthProvider', definition: "VARCHAR(20) NOT NULL DEFAULT 'local'" },
+      { name: 'ProviderId', definition: 'VARCHAR(120) NULL' },
+      { name: 'HasLocalPassword', definition: 'TINYINT(1) NOT NULL DEFAULT 1' },
+    ]);
+  } catch (err) {
+    console.warn('[ensureSchema:Users]', err?.message || err);
+  }
+
+  try {
+    await ensureColumns(pool, 'Orders', [
+      { name: 'ConfirmToken', definition: 'VARCHAR(120) NULL' },
+      { name: 'CustomerConfirmedAt', definition: 'DATETIME NULL' },
+    ]);
+  } catch (err) {
+    console.warn('[ensureSchema:Orders]', err?.message || err);
+  }
 
   await ensureOrdersStatusCheckConstraint(pool);
-  await ensureUserCartItemsTable(pool);
   return true;
 }
 
