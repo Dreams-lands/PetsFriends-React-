@@ -353,7 +353,7 @@ WHERE o.OrderCode = 'PH261116';
 
 -- 7. Lịch hẹn Spa mẫu của Khách vãng lai
 INSERT IGNORE INTO ServiceBookings (BookingCode, UserId, PackageId, ServiceName, PetNameOrType, BookingDate, TimeSlot, Price, Status, CustomerName, CustomerPhone, StaffName, Note)
-VALUES ('BK261116', NULL, 'pkg-1', 'Tắm thảo mộc & Thư giãn', 'Coco (Pomeranian)', '2026-11-16', '09:00 Sáng', 180000, 'upcoming', 'Lê Thảo Vy', '0935678920', 'Linh Phạm', 'Bé hơi nhát máy sấy.');
+VALUES ('BK261116', NULL, 'pkg-1', 'Tắm thảo mộc & Thư giãn', 'Coco (Pomeranian)', '2026-11-16', '09:00', 180000, 'upcoming', 'Lê Thảo Vy', '0935678920', 'Linh Phạm', 'Bé hơi nhát máy sấy.');
 
 -- 8. Danh sách nhân viên trực ca
 INSERT IGNORE INTO StaffRoster (StaffName) VALUES
@@ -399,12 +399,12 @@ INSERT IGNORE INTO Services (Id, Name, Description, Price, Duration, IsPopular) 
 ('pkg-4', 'Khách sạn thú cưng 5 sao', 'Phòng riêng điều hòa, camera 24/7, 3 bữa dinh dưỡng, dạo chơi hằng ngày.', 150000, '24 giờ', 0);
 
 INSERT IGNORE INTO Bookings (Id, ServiceId, ServiceName, PetName, BookingDate, TimeSlot, Price, Status, Note, CustomerName, CustomerPhone, StaffName) VALUES
-('BK261115','pkg-3','Chăm sóc Toàn diện 7 Bước','Milo (Corgi 2 tuổi)','2026-11-18','10:30 Sáng',390000,'upcoming','Tỉa gọn lông bàn chân và bụng, bé hiền.','Trịnh Anh Khoa','0909 123 456',NULL),
-('BK261116','pkg-1','Tắm thảo mộc & Thư giãn','Coco (Pomeranian)','2026-11-16','09:00 Sáng',180000,'upcoming','Bé hơi nhát máy sấy, sấy nhẹ gió ấm.','Lê Thảo Vy','0935 678 920','Linh Phạm'),
-('BK261117','pkg-2','Cắt tỉa & Tạo phom lông thẩm mỹ','Teddy (Poodle nâu)','2026-11-17','14:00 Chiều',280000,'upcoming','Tỉa kiểu gấu bông tròn mặt.','Võ Ngọc Linh','0908 765 421','Mai Nguyễn'),
-('BK261119','pkg-2','Cắt tỉa & Tạo phom lông thẩm mỹ','Choco (Poodle đen)','2026-11-19','16:00 Chiều',280000,'upcoming',NULL,'Ngô Bảo Ngọc','0987 555 013','Mai Nguyễn'),
-('BK261114','pkg-4','Khách sạn thú cưng 5 sao','Mochi (Samoyed)','2026-11-14','10:30 Sáng',150000,'completed','Lưu trú 2 ngày kèm khẩu phần hạt riêng.','Đặng Gia Bảo','0973 345 890','An Trần'),
-('BK261113','pkg-3','Chăm sóc Toàn diện 7 Bước','Bông (Mèo Anh lông ngắn)','2026-11-13','16:00 Chiều',390000,'completed','Vệ sinh tai & cắt móng định kỳ.','Trịnh Anh Khoa','0909 123 456','Linh Phạm');
+('BK261115','pkg-3','Chăm sóc Toàn diện 7 Bước','Milo (Corgi 2 tuổi)','2026-11-18','10:30',390000,'upcoming','Tỉa gọn lông bàn chân và bụng, bé hiền.','Trịnh Anh Khoa','0909 123 456',NULL),
+('BK261116','pkg-1','Tắm thảo mộc & Thư giãn','Coco (Pomeranian)','2026-11-16','09:00',180000,'upcoming','Bé hơi nhát máy sấy, sấy nhẹ gió ấm.','Lê Thảo Vy','0935 678 920','Linh Phạm'),
+('BK261117','pkg-2','Cắt tỉa & Tạo phom lông thẩm mỹ','Teddy (Poodle nâu)','2026-11-17','14:00',280000,'upcoming','Tỉa kiểu gấu bông tròn mặt.','Võ Ngọc Linh','0908 765 421','Mai Nguyễn'),
+('BK261119','pkg-2','Cắt tỉa & Tạo phom lông thẩm mỹ','Choco (Poodle đen)','2026-11-19','16:00',280000,'upcoming',NULL,'Ngô Bảo Ngọc','0987 555 013','Mai Nguyễn'),
+('BK261114','pkg-4','Khách sạn thú cưng 5 sao','Mochi (Samoyed)','2026-11-14','10:30',150000,'completed','Lưu trú 2 ngày kèm khẩu phần hạt riêng.','Đặng Gia Bảo','0973 345 890','An Trần'),
+('BK261113','pkg-3','Chăm sóc Toàn diện 7 Bước','Bông (Mèo Anh lông ngắn)','2026-11-13','16:00',390000,'completed','Vệ sinh tai & cắt móng định kỳ.','Trịnh Anh Khoa','0909 123 456','Linh Phạm');
 
 -- 13. Cấu hình thông tin cửa hàng
 INSERT IGNORE INTO StoreSettings VALUES (

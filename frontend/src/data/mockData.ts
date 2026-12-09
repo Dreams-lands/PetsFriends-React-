@@ -1575,7 +1575,7 @@ export const INITIAL_BOOKINGS: ServiceBookingRecord[] = [
     serviceName: 'Chăm sóc Toàn diện 7 Bước',
     petName: 'Milo (Corgi 2 tuổi)',
     date: '2026-11-18',
-    timeSlot: '10:30 Sáng',
+    timeSlot: '10:30',
     price: 390000,
     status: 'upcoming',
     note: 'Tỉa gọn lông bàn chân và bụng, bé hiền.',

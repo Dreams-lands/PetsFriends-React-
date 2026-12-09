@@ -10,6 +10,7 @@ import {
 import type { ServiceBookingRecord } from '../../data/mockData';
 import { SPA_PACKAGES, formatCurrency } from '../../data/mockData';
 import { STAFF_MEMBERS, type WorkspaceUserRole } from '../../data/adminData';
+import { VnDateInput, formatIsoToVnDate, formatMilitaryTimeSlot } from '../DateTimeFields';
 
 interface AdminAppointmentsViewProps {
   bookings: ServiceBookingRecord[];
@@ -63,12 +64,12 @@ const buildWeekDays = (weekStartIso: string) => {
 };
 
 const DEFAULT_TIME_SLOTS = [
-  '09:00 Sáng',
-  '10:30 Sáng',
-  '14:00 Chiều',
-  '15:30 Chiều',
-  '16:00 Chiều',
-  '17:00 Chiều',
+  '09:00',
+  '10:30',
+  '14:00',
+  '15:30',
+  '16:00',
+  '17:00',
 ];
 
 const BOOKING_STATUS_META: Record<
@@ -126,8 +127,9 @@ export const AdminAppointmentsView: React.FC<AdminAppointmentsViewProps> = ({
   const timeSlots = useMemo(() => {
     const extras = new Set<string>();
     for (const b of bookings) {
-      if (b.timeSlot && !DEFAULT_TIME_SLOTS.includes(b.timeSlot)) {
-        extras.add(b.timeSlot);
+      const normalized = b.timeSlot ? formatMilitaryTimeSlot(b.timeSlot) : '';
+      if (normalized && !DEFAULT_TIME_SLOTS.includes(normalized)) {
+        extras.add(normalized);
       }
     }
     return [...DEFAULT_TIME_SLOTS, ...Array.from(extras)];
@@ -339,7 +341,9 @@ export const AdminAppointmentsView: React.FC<AdminAppointmentsViewProps> = ({
                   </div>
                   {weekDays.map((day) => {
                     const cellBookings = filteredBookings.filter(
-                      (b) => b.date === day.date && b.timeSlot === slot
+                      (b) =>
+                        b.date === day.date &&
+                        formatMilitaryTimeSlot(b.timeSlot) === slot
                     );
                     return (
                       <div
@@ -413,7 +417,7 @@ export const AdminAppointmentsView: React.FC<AdminAppointmentsViewProps> = ({
                 <div className="text-[13px] font-semibold text-[#52657a]">{bk.serviceName}</div>
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#eef2f7] text-[12px]">
                   <span className="text-[#52657a]">
-                    {bk.date} · {bk.timeSlot} · NV: <strong>{bk.staffName || 'Linh Phạm'}</strong>
+                    {formatIsoToVnDate(bk.date)} · {formatMilitaryTimeSlot(bk.timeSlot)} · NV: <strong>{bk.staffName || 'Linh Phạm'}</strong>
                   </span>
                   <strong className="text-[#0667d0] tabular-nums">{formatCurrency(bk.price)}</strong>
                 </div>
@@ -433,7 +437,7 @@ export const AdminAppointmentsView: React.FC<AdminAppointmentsViewProps> = ({
                   Chi tiết lịch hẹn #{selectedBooking.id}
                 </h2>
                 <div className="text-[12px] text-[#52657a]">
-                  {selectedBooking.date} · {selectedBooking.timeSlot}
+                  {formatIsoToVnDate(selectedBooking.date)} · {formatMilitaryTimeSlot(selectedBooking.timeSlot)}
                 </div>
               </div>
               <button
@@ -632,18 +636,15 @@ export const AdminAppointmentsView: React.FC<AdminAppointmentsViewProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[12px] font-bold text-[#17324d] mb-1">Ngày hẹn</label>
-                  <input
-                    type="date"
-                    required
+                  <label className="block text-[12px] font-bold text-[#17324d] mb-1">Ngày hẹn (Ngày/Tháng/Năm)</label>
+                  <VnDateInput
                     min={todayIso}
                     value={newDate}
-                    onChange={(e) => setNewDate(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-[#dfe6f0] bg-[#f8faff] text-[13px]"
+                    onChange={setNewDate}
                   />
                 </div>
                 <div>
-                  <label className="block text-[12px] font-bold text-[#17324d] mb-1">Khung giờ</label>
+                  <label className="block text-[12px] font-bold text-[#17324d] mb-1">Khung giờ (24h)</label>
                   <select
                     value={newTimeSlot}
                     onChange={(e) => setNewTimeSlot(e.target.value)}

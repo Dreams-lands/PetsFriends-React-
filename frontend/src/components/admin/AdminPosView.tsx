@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search,
   Plus,
@@ -68,6 +68,10 @@ export const AdminPosView: React.FC<AdminPosViewProps> = ({
   const [posCategory, setPosCategory] = useState<'all' | Exclude<ProductCategory, 'spa'>>('all');
   const [posCart, setPosCart] = useState<Array<{ product: ProductItem; quantity: number }>>([]);
   const [selectedCashier, setSelectedCashier] = useState<string>(defaultStaffName);
+
+  useEffect(() => {
+    setSelectedCashier(defaultStaffName);
+  }, [defaultStaffName]);
   const [posCustomerName, setPosCustomerName] = useState('Khách lẻ tại quầy');
   const [posCustomerPhone, setPosCustomerPhone] = useState('');
   const [recognizedMember, setRecognizedMember] = useState(false);
@@ -203,6 +207,7 @@ export const AdminPosView: React.FC<AdminPosViewProps> = ({
     const now = new Date();
     const dd = String(now.getDate()).padStart(2, '0');
     const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yyyy = now.getFullYear();
     const hh = String(now.getHours()).padStart(2, '0');
     const mi = String(now.getMinutes()).padStart(2, '0');
 
@@ -211,7 +216,7 @@ export const AdminPosView: React.FC<AdminPosViewProps> = ({
 
     const newEntry: LookupOrderEntry = {
       id: orderId,
-      createdAt: `${dd}/${mm}/2026 • ${hh}:${mi}`,
+      createdAt: `${dd}/${mm}/${yyyy} • ${hh}:${mi}`,
       status: 'completed',
       totalAmount: posTotal,
       shippingAddress: `Mua tại quầy: ${storeSettings.streetAddress}, ${storeSettings.district}, ${storeSettings.city}`,

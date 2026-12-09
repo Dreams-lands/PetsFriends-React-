@@ -12,7 +12,6 @@ import {
 import {
   Download,
   Calendar,
-  Clock,
   Landmark,
   Banknote,
   Search,
@@ -22,70 +21,127 @@ import {
   ArrowRight,
   FileBarChart2,
   Loader2,
+  Sun,
+  Moon,
+  RotateCcw,
+  UserCheck,
 } from 'lucide-react';
 import type { LookupOrderEntry, ProductItem } from '../../data/mockData';
 import { formatCurrency } from '../../data/mockData';
 import {
-  DAILY_REVENUE_SERIES,
   REVENUE_PERIOD_DATASETS,
   downloadCsvFile,
   isBankTransferPayment,
   type AnalyticsMode,
   type RevenuePeriodId,
+  type WorkspaceUserRole,
 } from '../../data/adminData';
 import { AdminMetricStrip } from './AdminUiPrimitives';
+import {
+  VnDateInput,
+  MilitaryTimeInput,
+  formatLocalIsoDate,
+  formatIsoToVnDate,
+} from '../DateTimeFields';
 
 interface AdminAnalyticsViewProps {
   products: ProductItem[];
   orders: LookupOrderEntry[];
+  userRole?: WorkspaceUserRole;
+  staffRoster?: string[];
+  activeShiftStaff?: string;
   mode?: AnalyticsMode;
+  allowPeriodSwitch?: boolean;
   onModeChange?: (mode: AnalyticsMode) => void;
   onNotify: (msg: string) => void;
 }
 
-const getDefaultTodayIso = (): string => {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-};
-
-const formatIsoToVnDate = (isoDate: string): string => {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
-  return match ? `${match[3]}/${match[2]}/${match[1]}` : isoDate;
-};
+const SHIFT_PRESETS = [
+  {
+    id: 'morning' as const,
+    label: 'Ca sáng',
+    rangeLabel: '07:00 – 14:00',
+    start: '07:00',
+    end: '14:00',
+  },
+  {
+    id: 'evening' as const,
+    label: 'Ca tối',
+    rangeLabel: '14:00 – 22:00',
+    start: '14:00',
+    end: '22:00',
+  },
+  {
+    id: 'full' as const,
+    label: 'Cả ngày',
+    rangeLabel: '00:00 – 23:59',
+    start: '00:00',
+    end: '23:59',
+  },
+];
 
 const formatIsoToShortDay = (isoDate: string): string => {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
   return match ? `${match[3]}/${match[2]}` : isoDate;
 };
 
-const parseOrderCreatedAt = (createdAt: string): { isoDate: string | null; time: string } => {
-  const dateMatch = /(\d{2})\/(\d{2})\/(\d{4})/.exec(createdAt);
-  const timeMatch = /(\d{2}):(\d{2})/.exec(createdAt);
-  const isoDate = dateMatch ? `${dateMatch[3]}-${dateMatch[2]}-${dateMatch[1]}` : null;
-  // Orders created right away in checkout carry "Vừa đặt" instead of HH:mm
-  const now = new Date();
-  const fallbackTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-  const time = timeMatch ? `${timeMatch[1]}:${timeMatch[2]}` : fallbackTime;
-  return { isoDate, time };
+const parseOrderCreatedAt = (
+  createdAt: string,
+  createdAtIso?: string
+): { isoDate: string | null; time: string | null } => {
+  const dateMatch = /(\d{2})\/(\d{2})\/(\d{4})/.exec(createdAt || '');
+  const timeMatch = /(\d{2}):(\d{2})/.exec(createdAt || '');
+  if (dateMatch) {
+    return {
+      isoDate: `${dateMatch[3]}-${dateMatch[2]}-${dateMatch[1]}`,
+      time: timeMatch ? `${timeMatch[1]}:${timeMatch[2]}` : '00:00',
+    };
+  }
+  if (createdAtIso) {
+    const dt = new Date(createdAtIso);
+    if (!Number.isNaN(dt.getTime())) {
+      return {
+        isoDate: formatLocalIsoDate(dt),
+        time: `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`,
+      };
+    }
+  }
+  return { isoDate: null, time: null };
 };
 
 export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
   orders,
+  userRole = 'admin',
+  staffRoster = [],
+  activeShiftStaff = '',
   mode = 'period',
+  allowPeriodSwitch = true,
   onModeChange,
   onNotify,
 }) => {
-  const todayIso = useMemo(() => getDefaultTodayIso(), []);
+  const todayIso = useMemo(() => formatLocalIsoDate(new Date()), []);
   const [period, setPeriod] = useState<RevenuePeriodId>('past-months');
 
-  // Single-day + time window filter state for "Theo ngày & Hóa đơn"
+  // Staff uses the topbar "NV trực" selector directly; Admin can filter by any staff member
+  const [selectedStaff, setSelectedStaff] = useState<string>('all');
+  const effectiveStaffFilter =
+    userRole === 'staff' ? activeShiftStaff || 'all' : selectedStaff;
+
+  const staffOptions = useMemo(() => {
+    const names = new Set<string>(staffRoster);
+    if (activeShiftStaff) names.add(activeShiftStaff);
+    for (const o of orders) {
+      const n = String(o.staffName || '').trim();
+      if (n) names.add(n);
+    }
+    return Array.from(names);
+  }, [staffRoster, activeShiftStaff, orders]);
+
+  // Single-day + shift/24h time window filter state for "Doanh thu theo ngày"
   const [selectedDate, setSelectedDate] = useState<string>(todayIso);
-  const [startTime, setStartTime] = useState<string>('00:00');
-  const [endTime, setEndTime] = useState<string>('23:59');
-  const [reportVisible, setReportVisible] = useState<boolean>(false);
+  const [startTime, setStartTime] = useState<string>('07:00');
+  const [endTime, setEndTime] = useState<string>('14:00');
+  const [reportVisible, setReportVisible] = useState<boolean>(true);
   const [isReportLoading, setIsReportLoading] = useState<boolean>(false);
   const [reportSnapshot, setReportSnapshot] = useState<{
     date: string;
@@ -93,8 +149,8 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
     endTime: string;
   }>({
     date: todayIso,
-    startTime: '00:00',
-    endTime: '23:59',
+    startTime: '07:00',
+    endTime: '14:00',
   });
   const loadTimerRef = useRef<number | null>(null);
 
@@ -113,14 +169,32 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
   const [normalizedStart, normalizedEnd] =
     startTime <= endTime ? [startTime, endTime] : [endTime, startTime];
 
-  // Invoices strictly matching selected date + time window
+  const activeShiftId =
+    normalizedStart === '07:00' && normalizedEnd === '14:00'
+      ? 'morning'
+      : normalizedStart === '14:00' && normalizedEnd === '22:00'
+        ? 'evening'
+        : normalizedStart === '00:00' && normalizedEnd === '23:59'
+          ? 'full'
+          : 'custom';
+
+  // Invoices strictly matching selected date + 24h time window + staff member
   const dateTimeMatchingOrders = useMemo(() => {
+    const targetStaffLower = effectiveStaffFilter.trim().toLowerCase();
     return orders.filter((o) => {
-      const parsed = parseOrderCreatedAt(o.createdAt);
-      if (parsed.isoDate !== selectedDate) return false;
-      return parsed.time >= normalizedStart && parsed.time <= normalizedEnd;
+      const parsed = parseOrderCreatedAt(
+        o.createdAt,
+        (o as LookupOrderEntry & { createdAtIso?: string }).createdAtIso
+      );
+      if (parsed.isoDate !== selectedDate || !parsed.time) return false;
+      if (parsed.time < normalizedStart || parsed.time > normalizedEnd) return false;
+      if (effectiveStaffFilter !== 'all') {
+        const ordStaff = String(o.staffName || '').trim().toLowerCase();
+        if (ordStaff !== targetStaffLower) return false;
+      }
+      return true;
     });
-  }, [orders, selectedDate, normalizedStart, normalizedEnd]);
+  }, [orders, selectedDate, normalizedStart, normalizedEnd, effectiveStaffFilter]);
 
   const filteredInvoices = useMemo(() => {
     const q = invoiceSearch.trim().toLowerCase();
@@ -134,40 +208,48 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
         !q ||
         o.id.toLowerCase().includes(q) ||
         (o.customerName || '').toLowerCase().includes(q) ||
-        (o.customerPhone || '').toLowerCase().includes(q);
+        (o.customerPhone || '').toLowerCase().includes(q) ||
+        (o.staffName || '').toLowerCase().includes(q);
       return matchMethod && matchQuery;
     });
   }, [dateTimeMatchingOrders, invoiceFilter, invoiceSearch]);
 
-  const computeDayBreakdown = (targetDate: string, fromT: string, toT: string) => {
+  const computeDayBreakdown = (
+    targetDate: string,
+    fromT: string,
+    toT: string,
+    staffNameFilter: string = effectiveStaffFilter
+  ) => {
     const lo = fromT <= toT ? fromT : toT;
     const hi = fromT <= toT ? toT : fromT;
+    const targetStaffLower = staffNameFilter.trim().toLowerCase();
     const dayOrders = orders.filter((o) => {
       if (o.status === 'cancelled') return false;
-      const parsed = parseOrderCreatedAt(o.createdAt);
-      return parsed.isoDate === targetDate && parsed.time >= lo && parsed.time <= hi;
+      const parsed = parseOrderCreatedAt(
+        o.createdAt,
+        (o as LookupOrderEntry & { createdAtIso?: string }).createdAtIso
+      );
+      if (parsed.isoDate !== targetDate || !parsed.time) return false;
+      if (parsed.time < lo || parsed.time > hi) return false;
+      if (staffNameFilter !== 'all') {
+        const ordStaff = String(o.staffName || '').trim().toLowerCase();
+        if (ordStaff !== targetStaffLower) return false;
+      }
+      return true;
     });
 
-    let liveTransfer = 0;
-    let liveCash = 0;
+    let transfer = 0;
+    let cash = 0;
     for (const o of dayOrders) {
       if (isBankTransferPayment(o.paymentMethod)) {
-        liveTransfer += o.totalAmount;
+        transfer += Number(o.totalAmount || 0);
       } else {
-        liveCash += o.totalAmount;
+        cash += Number(o.totalAmount || 0);
       }
     }
 
-    const isFullDay = lo === '00:00' && hi === '23:59';
-    const shortKey = formatIsoToShortDay(targetDate);
-    const baseline = isFullDay ? DAILY_REVENUE_SERIES.find((d) => d.day === shortKey) : undefined;
-
-    const transfer = (baseline?.transfer ?? 0) + liveTransfer;
-    const cash = (baseline?.cash ?? 0) + liveCash;
-    const orderCount = (baseline?.orders ?? 0) + dayOrders.length;
-
     return {
-      day: shortKey,
+      day: formatIsoToShortDay(targetDate),
       dateLabel:
         targetDate === todayIso
           ? `Hôm nay · ${formatIsoToVnDate(targetDate)}`
@@ -175,39 +257,59 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
       transfer,
       cash,
       total: transfer + cash,
-      orders: orderCount,
+      orders: dayOrders.length,
     };
   };
 
-  // Single-day chart defaults to today (1 day only, never multi-day range)
-  const todayChartSummary = useMemo(
-    () => computeDayBreakdown(todayIso, '00:00', '23:59'),
+  // Live summary reflects strictly selected Date + Shift/Time window + active Staff (zero mock fallback)
+  const activeDaySummary = useMemo(
+    () => computeDayBreakdown(selectedDate, normalizedStart, normalizedEnd, effectiveStaffFilter),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [orders, todayIso]
+    [orders, selectedDate, normalizedStart, normalizedEnd, todayIso, effectiveStaffFilter]
   );
 
   const singleDayHorizontalSeries = useMemo(
     () => [
       {
         method: 'Chuyển khoản',
-        amount: todayChartSummary.transfer,
+        amount: activeDaySummary.transfer,
         fill: '#0667d0',
       },
       {
         method: 'Tiền mặt (COD)',
-        amount: todayChartSummary.cash,
+        amount: activeDaySummary.cash,
         fill: '#c2410c',
       },
     ],
-    [todayChartSummary]
+    [activeDaySummary]
   );
 
-  // Triggered report table summary for the chosen date + time range
+  // Synced report summary for active date + shift + staff
   const selectedDayReport = useMemo(
-    () => computeDayBreakdown(reportSnapshot.date, reportSnapshot.startTime, reportSnapshot.endTime),
+    () =>
+      computeDayBreakdown(
+        reportSnapshot.date,
+        reportSnapshot.startTime,
+        reportSnapshot.endTime,
+        effectiveStaffFilter
+      ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [orders, reportSnapshot]
+    [orders, reportSnapshot, todayIso, effectiveStaffFilter]
   );
+
+  const handleSelectShift = (preset: (typeof SHIFT_PRESETS)[number]) => {
+    setStartTime(preset.start);
+    setEndTime(preset.end);
+    setReportSnapshot({
+      date: selectedDate,
+      startTime: preset.start,
+      endTime: preset.end,
+    });
+    setReportVisible(true);
+    onNotify(
+      `Đã chuyển sang ${preset.label} (${preset.rangeLabel}) ngày ${formatIsoToVnDate(selectedDate)}.`
+    );
+  };
 
   const handleViewDailyReport = () => {
     if (loadTimerRef.current !== null) {
@@ -224,9 +326,9 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
       setReportVisible(true);
       setIsReportLoading(false);
       onNotify(
-        `Đã tải báo cáo doanh thu ngày ${formatIsoToVnDate(nextSnap.date)} (${nextSnap.startTime} – ${nextSnap.endTime}).`
+        `Đã cập nhật báo cáo doanh thu ngày ${formatIsoToVnDate(nextSnap.date)} (${nextSnap.startTime} – ${nextSnap.endTime}).`
       );
-    }, 220);
+    }, 180);
   };
 
   // Period / Year analytics (T1-T12 or Years)
@@ -251,11 +353,12 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
     if (mode === 'daily') {
       downloadCsvFile(
         `pethub-hoa-don-${selectedDate}.csv`,
-        ['Mã hóa đơn', 'Mã đơn', 'Thời gian', 'Khách hàng', 'Hình thức', 'Kênh thanh toán', 'Số tiền (VND)', 'Trạng thái'],
+        ['Mã hóa đơn', 'Mã đơn', 'Thời gian', 'Nhân viên trực', 'Khách hàng', 'Hình thức', 'Kênh thanh toán', 'Số tiền (VND)', 'Trạng thái'],
         filteredInvoices.map((o) => [
           `HD-${o.id}`,
           o.id,
           o.createdAt,
+          o.staffName || 'Khách đặt online',
           o.customerName || 'Khách vãng lai',
           isBankTransferPayment(o.paymentMethod) ? 'Chuyển khoản' : 'Tiền mặt',
           o.paymentMethod,
@@ -299,84 +402,176 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
           </button>
         </div>
 
-        {/* Date-Time Picker + View Report Button */}
-        <div className="rounded-2xl bg-white border border-[#dfe6f0] p-4 sm:p-5 flex flex-wrap items-end justify-between gap-4">
-          <div className="flex flex-wrap items-end gap-3.5">
-            <div>
-              <label
-                htmlFor="analytics-day-input"
-                className="block text-[11px] font-bold uppercase text-[#52657a] mb-1.5"
-              >
-                Chọn ngày
-              </label>
-              <div className="relative flex items-center">
-                <Calendar className="w-4 h-4 text-[#0667d0] absolute left-3 pointer-events-none" />
-                <input
-                  id="analytics-day-input"
-                  type="date"
-                  value={selectedDate}
-                  onChange={(e) => setSelectedDate(e.target.value || todayIso)}
-                  className="h-10 pl-9 pr-3 rounded-xl border border-[#dfe6f0] bg-[#f8faff] text-[13px] font-semibold text-[#17324d] focus:outline-none focus:border-[#0667d0]"
-                />
-              </div>
+        {/* Date + Shift (Đầu ca – Kết ca) + 24h Military Time Picker */}
+        <div className="rounded-2xl bg-white border border-[#dfe6f0] p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-bold uppercase text-[#52657a] mr-1">
+                Chọn ca nhanh:
+              </span>
+              {SHIFT_PRESETS.map((preset) => {
+                const isActive = activeShiftId === preset.id;
+                const Icon =
+                  preset.id === 'morning'
+                    ? Sun
+                    : preset.id === 'evening'
+                      ? Moon
+                      : RotateCcw;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => handleSelectShift(preset)}
+                    className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border text-[12px] font-bold cursor-pointer transition-colors ${
+                      isActive
+                        ? 'bg-[#0667d0] border-[#0667d0] text-white shadow-xs'
+                        : 'bg-[#f8faff] border-[#dfe6f0] hover:border-[#0667d0] text-[#17324d] hover:text-[#0667d0]'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{preset.label}</span>
+                    <span className={`tabular-nums ${isActive ? 'text-white/90' : 'text-[#52657a]'}`}>
+                      ({preset.rangeLabel})
+                    </span>
+                  </button>
+                );
+              })}
             </div>
 
-            <div>
-              <label
-                htmlFor="analytics-time-start"
-                className="block text-[11px] font-bold uppercase text-[#52657a] mb-1.5"
+            {allowPeriodSwitch && onModeChange && (
+              <button
+                type="button"
+                onClick={() => onModeChange('period')}
+                className="inline-flex items-center gap-1.5 text-[12px] font-bold text-[#0667d0] hover:underline cursor-pointer"
               >
-                Khung giờ (Từ – Đến)
-              </label>
-              <div className="flex items-center gap-2">
-                <div className="relative flex items-center">
-                  <Clock className="w-3.5 h-3.5 text-[#52657a] absolute left-3 pointer-events-none" />
-                  <input
-                    id="analytics-time-start"
-                    type="time"
-                    aria-label="Từ giờ"
-                    value={startTime}
-                    onChange={(e) => setStartTime(e.target.value || '00:00')}
-                    className="h-10 pl-8 pr-2.5 rounded-xl border border-[#dfe6f0] bg-[#f8faff] text-[13px] font-semibold text-[#17324d] focus:outline-none focus:border-[#0667d0]"
-                  />
-                </div>
-                <span className="text-[12px] font-semibold text-[#52657a]">–</span>
-                <input
-                  id="analytics-time-end"
-                  type="time"
-                  aria-label="Đến giờ"
-                  value={endTime}
-                  onChange={(e) => setEndTime(e.target.value || '23:59')}
-                  className="h-10 px-3 rounded-xl border border-[#dfe6f0] bg-[#f8faff] text-[13px] font-semibold text-[#17324d] focus:outline-none focus:border-[#0667d0]"
-                />
-              </div>
-            </div>
+                <span>Xem theo tháng / năm</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
-          <button
-            type="button"
-            onClick={handleViewDailyReport}
-            disabled={isReportLoading}
-            className="inline-flex items-center gap-2 h-10 px-5 rounded-xl bg-[#0667d0] hover:bg-[#0558b5] disabled:opacity-70 text-white text-[13px] font-bold cursor-pointer transition-colors"
-          >
-            {isReportLoading ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <FileBarChart2 className="w-4 h-4" />
-            )}
-            <span>{isReportLoading ? 'Đang tải...' : 'Xem báo cáo'}</span>
-          </button>
+          <div className="flex flex-wrap items-end justify-between gap-4 pt-3 border-t border-[#eef2f7]">
+            <div className="flex flex-wrap items-end gap-3.5">
+              <div>
+                <label
+                  htmlFor="analytics-day-input"
+                  className="block text-[11px] font-bold uppercase text-[#52657a] mb-1.5"
+                >
+                  Chọn ngày (Ngày/Tháng/Năm)
+                </label>
+                <VnDateInput
+                  id="analytics-day-input"
+                  value={selectedDate}
+                  onChange={(nextIso) => {
+                    setSelectedDate(nextIso);
+                    setReportSnapshot({
+                      date: nextIso,
+                      startTime: normalizedStart,
+                      endTime: normalizedEnd,
+                    });
+                  }}
+                  className="w-[170px]"
+                />
+              </div>
+
+              {userRole !== 'staff' && (
+                <div>
+                  <label
+                    htmlFor="analytics-staff-select"
+                    className="block text-[11px] font-bold uppercase text-[#52657a] mb-1.5"
+                  >
+                    Nhân viên trực
+                  </label>
+                  <div className="relative flex items-center">
+                    <UserCheck className="w-4 h-4 text-[#0667d0] absolute left-3 pointer-events-none" />
+                    <select
+                      id="analytics-staff-select"
+                      aria-label="Lọc doanh thu theo nhân viên trực"
+                      value={effectiveStaffFilter}
+                      onChange={(e) => setSelectedStaff(e.target.value)}
+                      className="h-10 pl-9 pr-3 rounded-xl border border-[#dfe6f0] bg-[#f8faff] text-[13px] font-bold text-[#17324d] focus:outline-none focus:border-[#0667d0] cursor-pointer"
+                    >
+                      <option value="all">Tất cả nhân viên</option>
+                      {staffOptions.map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <span className="block text-[11px] font-bold uppercase text-[#52657a] mb-1.5">
+                  Đầu ca – Kết ca (Giờ 24h)
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] font-semibold text-[#52657a]">Đầu ca:</span>
+                    <MilitaryTimeInput
+                      id="analytics-time-start"
+                      ariaLabel="Giờ đầu ca"
+                      value={startTime}
+                      onChange={(nextTime) => {
+                        setStartTime(nextTime);
+                        setReportSnapshot({
+                          date: selectedDate,
+                          startTime: nextTime <= endTime ? nextTime : endTime,
+                          endTime: nextTime <= endTime ? endTime : nextTime,
+                        });
+                      }}
+                    />
+                  </div>
+                  <span className="text-[12px] font-semibold text-[#52657a]">–</span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] font-semibold text-[#52657a]">Kết ca:</span>
+                    <MilitaryTimeInput
+                      id="analytics-time-end"
+                      ariaLabel="Giờ kết ca"
+                      value={endTime}
+                      onChange={(nextTime) => {
+                        setEndTime(nextTime);
+                        setReportSnapshot({
+                          date: selectedDate,
+                          startTime: startTime <= nextTime ? startTime : nextTime,
+                          endTime: startTime <= nextTime ? nextTime : startTime,
+                        });
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleViewDailyReport}
+              disabled={isReportLoading}
+              className="inline-flex items-center gap-2 h-10 px-5 rounded-xl bg-[#0667d0] hover:bg-[#0558b5] disabled:opacity-70 text-white text-[13px] font-bold cursor-pointer transition-colors"
+            >
+              {isReportLoading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <FileBarChart2 className="w-4 h-4" />
+              )}
+              <span>{isReportLoading ? 'Đang tải...' : 'Xem báo cáo'}</span>
+            </button>
+          </div>
         </div>
 
-        {/* Single-Day Bar Chart (Today Only) */}
+        {/* Single-Day Bar Chart (Selected Date & Shift Only — Strictly Real Orders) */}
         <div className="rounded-2xl bg-white border border-[#dfe6f0] p-5">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div>
               <h2 className="text-[16px] font-extrabold text-[#17324d]">
-                Doanh thu ngày hôm nay ({formatIsoToVnDate(todayIso)})
+                Doanh thu ngày {formatIsoToVnDate(selectedDate)} ({normalizedStart} – {normalizedEnd})
+                {effectiveStaffFilter !== 'all' ? ` · NV: ${effectiveStaffFilter}` : ''}
               </h2>
               <p className="text-[12px] text-[#52657a]">
-                Hiển thị riêng khoản thu Chuyển khoản và Tiền mặt trong ngày hôm nay
+                {activeDaySummary.orders > 0
+                  ? `${activeDaySummary.orders} đơn hợp lệ · Tổng thu ${formatCurrency(activeDaySummary.total)}`
+                  : `Chưa có đơn hàng phát sinh${effectiveStaffFilter !== 'all' ? ` cho ${effectiveStaffFilter}` : ''} trong ngày/ca này (0₫)`}
               </p>
             </div>
             <div className="flex items-center gap-4 text-[12px] font-semibold">
@@ -402,10 +597,18 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
                 <CartesianGrid strokeDasharray="3 3" stroke="#eef2f7" horizontal={false} />
                 <XAxis
                   type="number"
+                  domain={[0, activeDaySummary.total > 0 ? 'auto' : 1000000]}
+                  ticks={activeDaySummary.total === 0 ? [0] : undefined}
                   tick={{ fontSize: 12, fill: '#52657a' }}
                   axisLine={false}
                   tickLine={false}
-                  tickFormatter={(v: number) => `${Math.round(v / 1000000)}tr`}
+                  tickFormatter={(v: number) =>
+                    v === 0
+                      ? '0₫'
+                      : v >= 1000000
+                        ? `${(v / 1000000).toFixed(1).replace(/\.0$/, '')}tr`
+                        : `${Math.round(v / 1000)}k`
+                  }
                 />
                 <YAxis
                   type="category"
@@ -422,7 +625,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
                     boxShadow: '0 8px 24px rgba(23,50,77,0.08)',
                     fontSize: '12px',
                   }}
-                  formatter={(value: unknown) => [formatCurrency(Number(value || 0)), 'Doanh thu hôm nay']}
+                  formatter={(value: unknown) => [formatCurrency(Number(value || 0)), 'Doanh thu']}
                 />
                 <Bar dataKey="amount" barSize={48} radius={[0, 10, 10, 0]} isAnimationActive={false}>
                   {singleDayHorizontalSeries.map((entry) => (
@@ -444,6 +647,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
                 </h2>
                 <p className="text-[12px] text-[#52657a]">
                   Khung giờ áp dụng: {reportSnapshot.startTime} – {reportSnapshot.endTime}
+                  {effectiveStaffFilter !== 'all' ? ` · Nhân viên: ${effectiveStaffFilter}` : ''}
                 </p>
               </div>
               <span className="text-[13px] font-extrabold text-[#0667d0] tabular-nums">
@@ -503,6 +707,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
               </h2>
               <p className="text-[12px] text-[#52657a]">
                 Đang lọc theo ngày {formatIsoToVnDate(selectedDate)} · {normalizedStart} – {normalizedEnd}
+                {effectiveStaffFilter !== 'all' ? ` · NV: ${effectiveStaffFilter}` : ''}
               </p>
             </div>
 
@@ -558,7 +763,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
                 {filteredInvoices.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="py-10 text-center text-[13px] text-[#52657a]">
-                      Không có hóa đơn nào trong ngày {formatIsoToVnDate(selectedDate)} ({normalizedStart} – {normalizedEnd}).
+                      Không có hóa đơn nào{effectiveStaffFilter !== 'all' ? ` của ${effectiveStaffFilter}` : ''} trong ngày {formatIsoToVnDate(selectedDate)} ({normalizedStart} – {normalizedEnd}).
                     </td>
                   </tr>
                 ) : (

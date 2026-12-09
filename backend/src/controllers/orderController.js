@@ -1,5 +1,42 @@
+const net = require('net');
 const orderService = require('../services/orderService');
 const emailService = require('../services/emailService');
+
+const ORDER_STATUS_VI_LABELS = {
+  pending: 'Chờ xác nhận',
+  confirmed: 'Đã xác nhận',
+  shipping: 'Đang giao hàng',
+  completed: 'Hoàn thành',
+  cancelled: 'Đã hủy',
+};
+
+function isLocalOriginReachable(originUrl) {
+  return new Promise((resolve) => {
+    try {
+      const parsed = new URL(originUrl);
+      const host = parsed.hostname.toLowerCase();
+      if (host !== 'localhost' && host !== '127.0.0.1') {
+        resolve(true);
+        return;
+      }
+      const port = Number(parsed.port || (parsed.protocol === 'https:' ? 443 : 80));
+      const socket = net.createConnection({ host, port });
+      let settled = false;
+      const done = (ok) => {
+        if (settled) return;
+        settled = true;
+        socket.destroy();
+        resolve(ok);
+      };
+      socket.setTimeout(200);
+      socket.once('connect', () => done(true));
+      socket.once('timeout', () => done(false));
+      socket.once('error', () => done(false));
+    } catch {
+      resolve(false);
+    }
+  });
+}
 
 function sendError(res, err) {
   const statusCode = err?.statusCode || 500;
@@ -47,12 +84,20 @@ async function createOrder(req, res) {
   }
 }
 
-function renderConfirmHtmlPage({ success, order, message }) {
-  const appUrl = emailService.getAppPublicUrl();
+function renderConfirmHtmlPage({ success, order, message, targetAppUrl }) {
+  const appUrl = targetAppUrl || emailService.getAppPublicUrl();
   const title = success
     ? `Xác nhận đơn hàng #${order?.orderCode || ''} thành công`
     : 'Không thể xác nhận đơn hàng';
   const accent = success ? '#0667d0' : '#dc2626';
+  const statusLabel = order?.status
+    ? ORDER_STATUS_VI_LABELS[order.status] || 'Đã xác nhận'
+    : 'Đã xác nhận';
+  const confirmUrlQuery = order?.orderCode
+    ? `?orderCode=${encodeURIComponent(order.orderCode)}&confirmed=1&status=${encodeURIComponent(
+        order.status || 'confirmed'
+      )}`
+    : '';
   return `<!doctype html>
 <html lang="vi">
 <head>
@@ -67,8 +112,8 @@ function renderConfirmHtmlPage({ success, order, message }) {
     </div>
     <div style="padding:24px;">
       <p style="margin:0 0 18px;font-size:14px;line-height:1.6;">${emailService.escapeHtml(message)}</p>
-      ${order ? `<p style="margin:0 0 18px;font-size:13px;color:#52657a;">Mã đơn: <strong>#${emailService.escapeHtml(order.orderCode)}</strong> · Trạng thái: <strong>Đã xác nhận</strong></p>` : ''}
-      <a href="${emailService.escapeHtml(appUrl)}/tai-khoan" style="display:inline-block;background:#0667d0;color:#fff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:12px;font-size:14px;">Xem đơn hàng tại PetsFriend</a>
+      ${order ? `<p style="margin:0 0 18px;font-size:13px;color:#52657a;">Mã đơn: <strong>#${emailService.escapeHtml(order.orderCode)}</strong> · Trạng thái: <strong>${emailService.escapeHtml(statusLabel)}</strong></p>` : ''}
+      <a href="${emailService.escapeHtml(appUrl)}/xac-nhan-don-hang${confirmUrlQuery}" style="display:inline-block;background:#0667d0;color:#fff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:12px;font-size:14px;">Quay lại PetsFriend</a>
     </div>
   </div>
 </body>
@@ -80,40 +125,50 @@ async function confirmOrderEmailGet(req, res) {
   const token = req.query?.token || '';
   const raw = String(req.query?.raw || '') === '1';
   const accept = String(req.headers?.accept || '');
+  const targetAppUrl =
+    emailService.validateSafeRedirectOrigin(req.query?.appUrl) ||
+    emailService.getAppPublicUrl();
 
   try {
     const result = await orderService.confirmOrderEmail({ orderCode, token });
-    if (raw) {
+    const canRedirect = !raw && (await isLocalOriginReachable(targetAppUrl));
+    if (!canRedirect) {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       return res.status(200).send(
         renderConfirmHtmlPage({
           success: true,
           order: result.order,
           message: result.message,
+          targetAppUrl,
         })
       );
     }
-    const appUrl = emailService.getAppPublicUrl();
-    const redirectUrl = `${appUrl}/xac-nhan-don-hang?orderCode=${encodeURIComponent(
+    const redirectUrl = `${targetAppUrl}/xac-nhan-don-hang?orderCode=${encodeURIComponent(
       result.order.orderCode
     )}&confirmed=1&status=${encodeURIComponent(result.order.status)}`;
     return res.redirect(302, redirectUrl);
   } catch (err) {
     const statusCode = err?.statusCode || 400;
     const message = err?.message || 'Không thể xác nhận đơn hàng.';
+    const wantsHtml = raw || accept.includes('text/html');
     if (raw) {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       return res.status(statusCode).send(
-        renderConfirmHtmlPage({ success: false, order: null, message })
+        renderConfirmHtmlPage({ success: false, order: null, message, targetAppUrl })
       );
     }
-    if (accept.includes('text/html')) {
-      const appUrl = emailService.getAppPublicUrl();
+    if (wantsHtml && (await isLocalOriginReachable(targetAppUrl))) {
       return res.redirect(
         302,
-        `${appUrl}/xac-nhan-don-hang?orderCode=${encodeURIComponent(
+        `${targetAppUrl}/xac-nhan-don-hang?orderCode=${encodeURIComponent(
           String(orderCode || '')
         )}&confirmed=0&error=${encodeURIComponent(message)}`
+      );
+    }
+    if (wantsHtml) {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      return res.status(statusCode).send(
+        renderConfirmHtmlPage({ success: false, order: null, message, targetAppUrl })
       );
     }
     return res.status(statusCode).json({ success: false, message });

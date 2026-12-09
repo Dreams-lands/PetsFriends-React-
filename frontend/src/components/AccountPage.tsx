@@ -28,6 +28,7 @@ import type {
 } from '../data/mockData';
 import { formatCurrency, ORDER_STATUS_META } from '../data/mockData';
 import { handleProductImageError } from '../lib/utils';
+import { formatIsoToVnDate, formatMilitaryTimeSlot } from './DateTimeFields';
 
 export type AccountTab =
   | 'profile'
@@ -964,7 +965,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                           </span>{' '}
                           • Thời gian:{' '}
                           <span className="font-medium text-[#17324d]">
-                            {bk.date} ({bk.timeSlot})
+                            {formatIsoToVnDate(bk.date)} ({formatMilitaryTimeSlot(bk.timeSlot)})
                           </span>
                         </div>
                         {bk.note && (

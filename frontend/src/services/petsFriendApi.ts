@@ -111,6 +111,7 @@ export interface CreateOrderPayload {
   status?: OrderStatus;
   totalAmount: number;
   staffName?: string;
+  clientAppUrl?: string;
   items: Array<{
     productId: string;
     name: string;
@@ -251,7 +252,6 @@ export const petsFriendApi = {
       sent: boolean;
       recipientEmail?: string;
       error?: string;
-      devConfirmUrl?: string;
     };
   }> => {
     const res = await http.post<{
@@ -267,7 +267,6 @@ export const petsFriendApi = {
         sent: boolean;
         recipientEmail?: string;
         error?: string;
-        devConfirmUrl?: string;
       };
     }>("/orders", payload);
     return res.data;

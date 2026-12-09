@@ -25,6 +25,31 @@ function getAppPublicUrl() {
     .replace(/\/+$/, '');
 }
 
+function validateSafeRedirectOrigin(rawUrl) {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) return null;
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    const configured = getAppPublicUrl();
+    const host = parsed.hostname.toLowerCase();
+    const isLocal = host === 'localhost' || host === '127.0.0.1';
+    const isKnownProd =
+      parsed.origin === configured ||
+      host === 'petsfriend.online' ||
+      host.endsWith('.petsfriend.online') ||
+      host.endsWith('.netlify.app');
+    if (!isLocal && !isKnownProd) {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
 function isValidEmail(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || '').trim());
 }
@@ -118,7 +143,12 @@ function buildOrderConfirmationHtml({ order, confirmUrl }) {
 </html>`;
 }
 
-async function sendOrderConfirmationEmail({ order, confirmToken, transportOverride = null }) {
+async function sendOrderConfirmationEmail({
+  order,
+  confirmToken,
+  clientAppUrl = null,
+  transportOverride = null,
+}) {
   const recipientEmail = String(order?.customerEmail || '').trim();
   const isDevLog = String(process.env.MAIL_DEV_LOG || '').toLowerCase() === 'true';
 
@@ -130,9 +160,15 @@ async function sendOrderConfirmationEmail({ order, confirmToken, transportOverri
     };
   }
 
+  const safeClientOrigin = validateSafeRedirectOrigin(clientAppUrl);
+  const defaultOrigin = getAppPublicUrl();
+  const appUrlSuffix =
+    safeClientOrigin && safeClientOrigin !== defaultOrigin
+      ? `&appUrl=${encodeURIComponent(safeClientOrigin)}`
+      : '';
   const confirmUrl = `${getApiPublicUrl()}/orders/confirm-email?orderCode=${encodeURIComponent(
     order.orderCode
-  )}&token=${encodeURIComponent(confirmToken)}`;
+  )}&token=${encodeURIComponent(confirmToken)}${appUrlSuffix}`;
 
   const cfg = resolveSmtpConfig();
   if (!transportOverride && (!cfg.smtpHost || !cfg.smtpUser || !cfg.smtpPass)) {
@@ -145,7 +181,6 @@ async function sendOrderConfirmationEmail({ order, confirmToken, transportOverri
       sent: false,
       recipientEmail,
       error: 'Chưa cấu hình tài khoản Gmail SMTP (GMAIL_USER / GMAIL_APP_PASSWORD).',
-      ...(isDevLog ? { devConfirmUrl: confirmUrl } : {}),
     };
   }
 
@@ -181,7 +216,6 @@ async function sendOrderConfirmationEmail({ order, confirmToken, transportOverri
     return {
       sent: true,
       recipientEmail,
-      ...(isDevLog ? { devConfirmUrl: confirmUrl } : {}),
     };
   } catch (err) {
     console.warn('[emailService] Failed to send confirmation email:', err?.message || err);
@@ -189,7 +223,6 @@ async function sendOrderConfirmationEmail({ order, confirmToken, transportOverri
       sent: false,
       recipientEmail,
       error: err?.message || 'Không thể gửi email xác nhận đơn hàng.',
-      ...(isDevLog ? { devConfirmUrl: confirmUrl } : {}),
     };
   }
 }
@@ -198,6 +231,7 @@ module.exports = {
   escapeHtml,
   getApiPublicUrl,
   getAppPublicUrl,
+  validateSafeRedirectOrigin,
   buildOrderConfirmationHtml,
   sendOrderConfirmationEmail,
 };
