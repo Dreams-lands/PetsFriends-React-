@@ -122,6 +122,10 @@ import {
   DEFAULT_PRODUCT_IMAGE_FALLBACK,
   handleProductImageError,
 } from "./lib/utils";
+import {
+  VnDateInput,
+  formatIsoToVnDate,
+} from "./components/DateTimeFields";
 
 interface GoogleTokenResponse {
   access_token?: string;
@@ -312,7 +316,6 @@ interface OrderSnapshot {
     sent: boolean;
     recipientEmail?: string;
     error?: string;
-    devConfirmUrl?: string;
   };
 }
 
@@ -1009,7 +1012,7 @@ export function App() {
   const [bookingPetType, setBookingPetType] = useState("Chó nhỏ (< 5kg)");
   const [selectedPackageId, setSelectedPackageId] = useState("pkg-3");
   const [bookingDate, setBookingDate] = useState(TODAY_ISO);
-  const [bookingTime, setBookingTime] = useState("10:30 Sáng");
+  const [bookingTime, setBookingTime] = useState("10:30");
   const [ownerName, setOwnerName] = useState(initialSavedUser?.fullName ?? "");
   const [ownerPhone, setOwnerPhone] = useState(initialSavedUser?.phone ?? "");
   const [petNote, setPetNote] = useState("");
@@ -2547,7 +2550,7 @@ export function App() {
 
     setCheckoutError(null);
     const orderNum = `PH${Math.floor(100000 + Math.random() * 899999)}`;
-    const nowLabel = new Date().toLocaleDateString("vi-VN");
+    const nowLabel = formatIsoToVnDate(getLocalIsoToday());
     const selectedPaymentLabel =
       PAYMENT_OPTIONS.find((opt) => opt.id === effectivePaymentMethod)?.label ||
       "VNPay";
@@ -2571,6 +2574,8 @@ export function App() {
         paymentMethod: effectivePaymentMethod,
         orderSource: "online",
         totalAmount: cartFinalTotal,
+        clientAppUrl:
+          typeof window !== "undefined" ? window.location.origin : undefined,
         items: cartItems.map((c) => ({
           productId: c.productId,
           name: c.name,
@@ -5738,35 +5743,32 @@ export function App() {
                                 className="text-[13px] font-semibold text-[#52657a] flex items-center gap-1.5"
                               >
                                 <Calendar className="w-3.5 h-3.5 text-[#0667d0]" />
-                                <span>Ngày hẹn</span>
+                                <span>Ngày hẹn (Ngày/Tháng/Năm)</span>
                               </label>
-                              <input
+                              <VnDateInput
                                 id="booking-date-input"
-                                type="date"
                                 min={TODAY_ISO}
                                 value={bookingDate}
-                                onChange={(e) => setBookingDate(e.target.value)}
-                                onClick={(e) => e.currentTarget.showPicker?.()}
-                                aria-label="Chọn ngày hẹn lịch chăm sóc"
-                                className="w-full h-10 px-3 rounded-xl border border-[#dfe6f0] bg-[#f8faff] focus:border-[#0667d0] text-[13px] font-bold text-[#17324d] focus:outline-none cursor-pointer"
+                                onChange={setBookingDate}
+                                ariaLabel="Chọn ngày hẹn lịch chăm sóc theo ngày/tháng/năm"
                               />
                             </div>
 
                             <div className="space-y-1.5">
                               <label className="text-[13px] font-semibold text-[#52657a] flex items-center gap-1.5">
                                 <Clock className="w-3.5 h-3.5 text-[#0667d0]" />
-                                <span>Khung giờ</span>
+                                <span>Khung giờ (24h)</span>
                               </label>
                               <select
                                 value={bookingTime}
                                 onChange={(e) => setBookingTime(e.target.value)}
                                 className="w-full h-10 px-3 rounded-xl border border-[#dfe6f0] bg-[#f8faff] text-[13px] font-bold text-[#17324d] focus:outline-none"
                               >
-                                <option value="09:00 Sáng">09:00 Sáng</option>
-                                <option value="10:30 Sáng">10:30 Sáng</option>
-                                <option value="14:00 Chiều">14:00 Chiều</option>
-                                <option value="15:30 Chiều">15:30 Chiều</option>
-                                <option value="17:00 Chiều">17:00 Chiều</option>
+                                <option value="09:00">09:00</option>
+                                <option value="10:30">10:30</option>
+                                <option value="14:00">14:00</option>
+                                <option value="15:30">15:30</option>
+                                <option value="17:00">17:00</option>
                               </select>
                             </div>
                           </div>
@@ -6543,59 +6545,6 @@ export function App() {
                                 </p>
                               </div>
                             </div>
-                            {lastOrder?.emailConfirmation?.devConfirmUrl && (
-                              <div className="pt-1 flex justify-end">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const devUrl =
-                                      lastOrder.emailConfirmation
-                                        ?.devConfirmUrl || "";
-                                    try {
-                                      const u = new URL(
-                                        devUrl,
-                                        window.location.origin,
-                                      );
-                                      const oc =
-                                        u.searchParams.get("orderCode") ||
-                                        lastOrder.code.replace(/^#/, "");
-                                      const tk =
-                                        u.searchParams.get("token") || "";
-                                      if (oc && tk) {
-                                        confirmAttemptedKeyRef.current = null;
-                                        setConfirmOrderQuery({
-                                          orderCode: oc,
-                                          token: tk,
-                                          confirmed: "",
-                                          status: "",
-                                          error: "",
-                                        });
-                                        historySyncModeRef.current = "push";
-                                        setCurrentPage("confirm-order");
-                                        window.history.pushState(
-                                          null,
-                                          "",
-                                          `/xac-nhan-don-hang?orderCode=${encodeURIComponent(oc)}&token=${encodeURIComponent(tk)}`,
-                                        );
-                                        return;
-                                      }
-                                    } catch {
-                                      // fallback below
-                                    }
-                                    if (devUrl) {
-                                      window.open(
-                                        devUrl,
-                                        "_blank",
-                                        "noopener,noreferrer",
-                                      );
-                                    }
-                                  }}
-                                  className="px-3 py-1.5 rounded-lg bg-[#0667d0] hover:bg-[#0558b5] text-white text-[12px] font-bold cursor-pointer transition-colors"
-                                >
-                                  Mở liên kết xác nhận (Dev)
-                                </button>
-                              </div>
-                            )}
                           </div>
                         </div>
                       ) : (
@@ -6835,7 +6784,11 @@ export function App() {
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-[#52657a]">Trạng thái</span>
                               <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#eff5ff] text-[#0667d0] border border-[#b9d7ff]">
-                                Đã xác nhận
+                                {ORDER_STATUS_META[
+                                  (confirmOrderState.order?.status ||
+                                    confirmOrderQuery.status ||
+                                    "confirmed") as OrderStatus
+                                ]?.label || "Đã xác nhận"}
                               </span>
                             </div>
                             {confirmOrderState.order?.customerConfirmedAt && (

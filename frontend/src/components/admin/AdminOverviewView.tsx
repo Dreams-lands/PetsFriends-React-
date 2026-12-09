@@ -28,6 +28,7 @@ import {
 } from '../../data/adminData';
 import { AdminMetricStrip } from './AdminUiPrimitives';
 import { handleProductImageError } from '../../lib/utils';
+import { formatIsoToVnDate, formatMilitaryTimeSlot } from '../DateTimeFields';
 
 interface AdminOverviewViewProps {
   products: ProductItem[];
@@ -337,7 +338,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
                     {b.petName} — {b.serviceName}
                   </div>
                   <div className="text-[11px] text-[#52657a] mt-0.5">
-                    {b.date} · {b.timeSlot} {b.staffName ? `· NV: ${b.staffName}` : ''}
+                    {formatIsoToVnDate(b.date)} · {formatMilitaryTimeSlot(b.timeSlot)} {b.staffName ? `· NV: ${b.staffName}` : ''}
                   </div>
                 </div>
                 <span className="px-2.5 py-1 rounded-full bg-[#eff5ff] text-[#0667d0] text-[11px] font-bold shrink-0 tabular-nums">

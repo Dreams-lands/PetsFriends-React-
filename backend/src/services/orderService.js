@@ -730,6 +730,7 @@ async function createOrder(body = {}, requester = null) {
       emailConfirmation = await emailService.sendOrderConfirmationEmail({
         order: mappedOrder,
         confirmToken,
+        clientAppUrl: body.clientAppUrl,
       });
     }
 
@@ -1297,15 +1298,16 @@ async function getAnalyticsDaily(params = {}) {
     );
   }
 
-  const lo = params.startTime ? String(params.startTime).trim() : '00:00';
-  const hi = params.endTime ? String(params.endTime).trim() : '23:59';
+  const rawLo = params.startTime ? String(params.startTime).trim() : '00:00';
+  const rawHi = params.endTime ? String(params.endTime).trim() : '23:59';
 
-  if (!isValidHhMm(lo) || !isValidHhMm(hi)) {
+  if (!isValidHhMm(rawLo) || !isValidHhMm(rawHi)) {
     throw new AppError(
       'Khung giờ (startTime / endTime) không hợp lệ. Vui lòng dùng HH:mm.',
       400
     );
   }
+  const [lo, hi] = rawLo <= rawHi ? [rawLo, rawHi] : [rawHi, rawLo];
 
   const pool = await poolPromise;
   const [[orderRows], [spaRows]] = await Promise.all([

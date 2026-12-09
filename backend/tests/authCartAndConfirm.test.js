@@ -791,11 +791,13 @@ describe('Auth enforcement, Social OAuth, ChangePassword, Persistent Cart & Orde
     assert.equal(createRes.data.order.confirmToken, undefined);
     assert.ok(createRes.data.emailConfirmation);
     assert.equal(createRes.data.emailConfirmation.recipientEmail, 'member1@gmail.com');
-    assert.ok(createRes.data.emailConfirmation.devConfirmUrl);
+    assert.equal(createRes.data.emailConfirmation.devConfirmUrl, undefined);
 
     createdOrderCode = createRes.data.order.orderCode;
-    const urlObj = new URL(createRes.data.emailConfirmation.devConfirmUrl);
-    createdConfirmToken = urlObj.searchParams.get('token');
+    const insertedRow = mockPool.state.orders.find(
+      (o) => String(o.OrderCode).toUpperCase() === String(createdOrderCode).toUpperCase()
+    );
+    createdConfirmToken = insertedRow?.ConfirmToken;
     assert.ok(createdConfirmToken);
 
     // Other customer cannot list or access member1's order
@@ -820,15 +822,37 @@ describe('Auth enforcement, Social OAuth, ChangePassword, Persistent Cart & Orde
     });
     assert.equal(badPost.status, 400);
 
-    // Valid GET confirm-email redirects 302 and sets OrderStatus = 'confirmed'
-    const okGet = await req(
-      `/api/orders/confirm-email?orderCode=${createdOrderCode}&token=${encodeURIComponent(createdConfirmToken)}`
+    // Valid GET confirm-email returns 200 HTML page directly when local frontend target is unreachable (prevents ERR_CONNECTION_REFUSED)
+    const fallbackHtmlGet = await req(
+      `/api/orders/confirm-email?orderCode=${createdOrderCode}&token=${encodeURIComponent(
+        createdConfirmToken
+      )}&appUrl=${encodeURIComponent('http://127.0.0.1:59999')}`,
+      { headers: { Accept: 'text/html' } }
     );
-    assert.equal(okGet.status, 302);
-    const location = okGet.headers.get('location') || '';
-    assert.match(location, /^http:\/\/localhost:5175\/xac-nhan-don-hang\?/);
-    assert.match(location, /confirmed=1/);
-    assert.match(location, /status=confirmed/);
+    assert.equal(fallbackHtmlGet.status, 200);
+    assert.match(String(fallbackHtmlGet.data), /Xác nhận đơn hàng/);
+
+    // When a local frontend target is reachable via appUrl, GET confirm-email redirects 302
+    const http = require('http');
+    const dummyFrontend = http.createServer((_req, r) => {
+      r.writeHead(200);
+      r.end('ok');
+    });
+    await new Promise((resolve) => dummyFrontend.listen(0, '127.0.0.1', resolve));
+    try {
+      const dummyPort = dummyFrontend.address().port;
+      const appUrl = `http://127.0.0.1:${dummyPort}`;
+      const okGet = await req(
+        `/api/orders/confirm-email?orderCode=${createdOrderCode}&token=${encodeURIComponent(createdConfirmToken)}&appUrl=${encodeURIComponent(appUrl)}`
+      );
+      assert.equal(okGet.status, 302);
+      const location = okGet.headers.get('location') || '';
+      assert.ok(location.startsWith(`${appUrl}/xac-nhan-don-hang?`));
+      assert.match(location, /confirmed=1/);
+      assert.match(location, /status=confirmed/);
+    } finally {
+      await new Promise((resolve) => dummyFrontend.close(resolve));
+    }
 
     // Idempotent POST confirm-email returns 200 + confirmed order
     const okPost = await req('/api/orders/confirm-email', {

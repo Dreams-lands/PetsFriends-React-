@@ -155,6 +155,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
     if (staffPermissions.pos) allowed.push('pos');
     if (staffPermissions.inventoryView || staffPermissions.inventoryEdit) allowed.push('inventory');
     if (staffPermissions.analytics) allowed.push('analytics');
+    else if (!allowed.includes('analytics')) allowed.push('analytics');
     return allowed;
   }, [staffPermissions]);
 
@@ -167,7 +168,9 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
       : 'manage'
   );
   const [inventoryMode, setInventoryMode] = useState<InventoryMode>('catalog');
-  const [analyticsMode, setAnalyticsMode] = useState<AnalyticsMode>('period');
+  const [analyticsMode, setAnalyticsMode] = useState<AnalyticsMode>(() =>
+    userRole === 'staff' ? 'daily' : 'period'
+  );
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>('general');
   const [expandedGroups, setExpandedGroups] = useState<Record<SidebarGroupKey, boolean>>({
     orders: true,
@@ -237,8 +240,12 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
     if (options?.inventoryMode) {
       setInventoryMode(options.inventoryMode);
     }
-    if (options?.analyticsMode && (userRole === 'admin' || staffPermissions.analytics)) {
-      setAnalyticsMode(options.analyticsMode);
+    if (options?.analyticsMode) {
+      if (userRole === 'admin' || staffPermissions.analytics || options.analyticsMode === 'daily') {
+        setAnalyticsMode(options.analyticsMode);
+      }
+    } else if (section === 'analytics' && userRole === 'staff' && !staffPermissions.analytics) {
+      setAnalyticsMode('daily');
     }
     if (options?.settingsTab && userRole === 'admin') {
       setSettingsTab(options.settingsTab);
@@ -329,6 +336,9 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
       isActive: effectiveSection === 'inventory',
     });
   }
+  const effectiveAnalyticsMode: AnalyticsMode =
+    userRole === 'staff' && !staffPermissions.analytics ? 'daily' : analyticsMode;
+
   if (staffPermissions.analytics) {
     staffNavEntries.push({
       kind: 'group',
@@ -337,20 +347,29 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
       icon: BarChart3,
       children: [
         {
+          key: 'analytics-daily',
+          label: 'Doanh thu theo ngày',
+          section: 'analytics',
+          options: { analyticsMode: 'daily' },
+          isActive: effectiveSection === 'analytics' && effectiveAnalyticsMode === 'daily',
+        },
+        {
           key: 'analytics-period',
           label: 'Theo tháng / năm',
           section: 'analytics',
           options: { analyticsMode: 'period' },
-          isActive: effectiveSection === 'analytics' && analyticsMode === 'period',
-        },
-        {
-          key: 'analytics-daily',
-          label: 'Theo ngày & Hóa đơn',
-          section: 'analytics',
-          options: { analyticsMode: 'daily' },
-          isActive: effectiveSection === 'analytics' && analyticsMode === 'daily',
+          isActive: effectiveSection === 'analytics' && effectiveAnalyticsMode === 'period',
         },
       ],
+    });
+  } else {
+    staffNavEntries.push({
+      kind: 'leaf',
+      key: 'analytics-daily-staff',
+      label: 'Doanh thu theo ngày',
+      icon: BarChart3,
+      section: 'analytics',
+      isActive: effectiveSection === 'analytics',
     });
   }
 
@@ -885,11 +904,15 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
             />
           )}
 
-          {effectiveSection === 'analytics' && (userRole === 'admin' || staffPermissions.analytics) && (
+          {effectiveSection === 'analytics' && (
             <AdminAnalyticsView
               products={products}
               orders={orders}
-              mode={analyticsMode}
+              userRole={userRole}
+              staffRoster={staffRoster}
+              activeShiftStaff={activeShiftStaff}
+              mode={effectiveAnalyticsMode}
+              allowPeriodSwitch={userRole === 'admin' || staffPermissions.analytics}
               onModeChange={(next) => navigateTo('analytics', { analyticsMode: next })}
               onNotify={onNotify}
             />

@@ -580,9 +580,9 @@ async function createServiceBooking(body = {}, reqUser = null) {
   const petNameOrType = String(body.petName || body.petNameOrType || 'Thú cưng')
     .trim()
     .slice(0, 120) || 'Thú cưng';
-  const timeSlot = String(body.timeSlot || '10:30 Sáng')
+  const timeSlot = String(body.timeSlot || '10:30')
     .trim()
-    .slice(0, 40) || '10:30 Sáng';
+    .slice(0, 40) || '10:30';
   const customerName = String(body.customerName || 'Khách PetsFriend')
     .trim()
     .slice(0, 120) || 'Khách PetsFriend';
