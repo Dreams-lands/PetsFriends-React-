@@ -145,9 +145,7 @@ declare global {
   }
 }
 
-const GOOGLE_CLIENT_ID = (
-  import.meta.env.VITE_GOOGLE_CLIENT_ID || ""
-).trim();
+const GOOGLE_CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID || "").trim();
 const MISSING_OAUTH_CONFIG_MSG =
   "Chưa cấu hình VITE_GOOGLE_CLIENT_ID trong file .env để đăng nhập Google.";
 
@@ -1054,17 +1052,15 @@ export function App() {
   const syncBackendData = useCallback(
     async (authenticatedOverride?: boolean) => {
       const hasAuth =
-        (authenticatedOverride ?? isLoggedIn) &&
-        Boolean(getStoredAuthToken());
+        (authenticatedOverride ?? isLoggedIn) && Boolean(getStoredAuthToken());
 
-      const [prodRes, pkgRes, ordRes, bkRes, gwRes] =
-        await Promise.allSettled([
-          petsFriendApi.getProducts(),
-          petsFriendApi.getSpaPackages(),
-          hasAuth ? petsFriendApi.getOrders() : Promise.resolve(null),
-          hasAuth ? petsFriendApi.getBookings() : Promise.resolve(null),
-          petsFriendApi.getPaymentGateways(),
-        ]);
+      const [prodRes, pkgRes, ordRes, bkRes, gwRes] = await Promise.allSettled([
+        petsFriendApi.getProducts(),
+        petsFriendApi.getSpaPackages(),
+        hasAuth ? petsFriendApi.getOrders() : Promise.resolve(null),
+        hasAuth ? petsFriendApi.getBookings() : Promise.resolve(null),
+        petsFriendApi.getPaymentGateways(),
+      ]);
 
       if (prodRes.status === "fulfilled" && prodRes.value.length > 0) {
         setProducts(mergeCatalogWithBackendProducts(prodRes.value));
@@ -1678,7 +1674,10 @@ export function App() {
         (c) => c.productId === add.productId && c.name === add.name,
       );
       if (idx >= 0) {
-        next[idx] = { ...next[idx], quantity: next[idx].quantity + add.quantity };
+        next[idx] = {
+          ...next[idx],
+          quantity: next[idx].quantity + add.quantity,
+        };
       } else {
         next.unshift(add);
       }
@@ -1722,10 +1721,7 @@ export function App() {
     }
   };
 
-  const completeAuthRedirect = async (
-    user: AuthUserDto,
-    baseToast: string,
-  ) => {
+  const completeAuthRedirect = async (user: AuthUserDto, baseToast: string) => {
     const intent = loadPendingIntent();
     savePendingIntent(null);
     cartHydratedForUserRef.current = user.userId;
@@ -1750,7 +1746,8 @@ export function App() {
           })
         : null;
 
-    const rawTarget = parsedIntentRoute?.page ?? intent?.returnPage ?? returnPage;
+    const rawTarget =
+      parsedIntentRoute?.page ?? intent?.returnPage ?? returnPage;
     let safeTarget: PageId =
       rawTarget === "login" || rawTarget === "register" || rawTarget === "admin"
         ? "home"
@@ -1761,7 +1758,10 @@ export function App() {
         setSelectedCategoryFilter(parsedIntentRoute.category);
         setPetScope(parsedIntentRoute.petScope);
         setSearchQuery(parsedIntentRoute.searchQuery);
-      } else if (parsedIntentRoute.page === "product" && parsedIntentRoute.productId) {
+      } else if (
+        parsedIntentRoute.page === "product" &&
+        parsedIntentRoute.productId
+      ) {
         setSelectedProductId(parsedIntentRoute.productId);
       }
     }
@@ -3476,7 +3476,9 @@ export function App() {
                                       alt={item.name}
                                       loading="lazy"
                                       decoding="async"
-                                      onError={(e) => handleProductImageError(e)}
+                                      onError={(e) =>
+                                        handleProductImageError(e)
+                                      }
                                       className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500"
                                     />
                                   </button>
@@ -4838,7 +4840,9 @@ export function App() {
                                     <img
                                       src={item.image}
                                       alt={item.name}
-                                      onError={(e) => handleProductImageError(e)}
+                                      onError={(e) =>
+                                        handleProductImageError(e)
+                                      }
                                       className={`w-20 h-20 rounded-xl object-cover shrink-0 border ${
                                         theme === "dark"
                                           ? "bg-[#0B0F19] border-white/10"
@@ -6215,7 +6219,7 @@ export function App() {
                                   setLoginEmail(e.target.value);
                                   setLoginError(null);
                                 }}
-                                placeholder="VD: Email hoặc số điện thoại"
+                                placeholder="Email hoặc số điện thoại"
                                 className="flex-1 bg-transparent text-[13px] font-medium text-[#17324d] focus:outline-none"
                               />
                             </div>
@@ -6503,9 +6507,8 @@ export function App() {
                             Thanh toán thành công
                           </h1>
                           <p className="text-[14px] text-[#52657a]">
-                            Cảm ơn{" "}
-                            {lastOrder?.customerName || userName}
-                            . Đơn hàng{" "}
+                            Cảm ơn {lastOrder?.customerName || userName}. Đơn
+                            hàng{" "}
                             <span className="font-bold text-[#0667d0]">
                               {lastOrder?.code || "#PH8899"}
                             </span>{" "}
@@ -6822,7 +6825,9 @@ export function App() {
 
                           <div className="rounded-2xl bg-[#f8faff] border border-[#dfe6f0] p-4 text-left space-y-2 text-[13px]">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-[#52657a]">Mã đơn hàng</span>
+                              <span className="text-[#52657a]">
+                                Mã đơn hàng
+                              </span>
                               <strong className="text-[#17324d] tabular-nums">
                                 #{confirmOrderState.orderCode}
                               </strong>
