@@ -8,7 +8,7 @@ exports.login = async ({ email, password }) => {
 
   const user = await userModel.findByEmailWithPassword(email.trim().toLowerCase());
   const ok = user && (await bcrypt.compare(password, user.passwordHash));
-  if (!ok) throw httpError(401, 'Email hoặc mật khẩu không đúng');
+  if (!ok) throw httpError(401, 'Email hoặc mật khẩu sai');
 
   const token = jwt.sign(
     { id: user.id, role: user.role },

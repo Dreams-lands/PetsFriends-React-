@@ -294,10 +294,10 @@ async function qrScanRedirect(req, res) {
       msgEl.style.display='block';
       msgEl.textContent='Đang xác nhận giao dịch...';
       try{
-        var r=await fetch('/api/payments/orders/${encodeURIComponent(tx.orderCode)}/sandbox-complete',{
+        var r=await fetch('/api/payments/qr-scan/${encodeURIComponent(tx.txnRef)}/complete',{
           method:'POST',
           headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({phone:${JSON.stringify(tx.customerPhone || '')},outcome:outcome})
+          body:JSON.stringify({outcome:outcome})
         });
         var d=await r.json();
         msgEl.textContent=d.message||'Đã xử lý giao dịch.';
@@ -312,6 +312,24 @@ async function qrScanRedirect(req, res) {
 </html>`;
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     return res.status(200).send(html);
+  } catch (err) {
+    return sendError(res, err);
+  }
+}
+
+async function qrScanComplete(req, res) {
+  try {
+    const body = req.body || {};
+    const result = await paymentService.qrScanCompleteByRef(
+      req.params.txnRef,
+      body.outcome || 'success'
+    );
+    return res.status(200).json({
+      message: result.success
+        ? 'Đã xác nhận thanh toán QR thành công!'
+        : result.message || 'Giao dịch thanh toán đã bị hủy.',
+      ...result,
+    });
   } catch (err) {
     return sendError(res, err);
   }
@@ -352,5 +370,6 @@ module.exports = {
   getPaymentSummary,
   expireUnpaidOrders,
   qrScanRedirect,
+  qrScanComplete,
   sandboxCompletePayment,
 };

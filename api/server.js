@@ -5,12 +5,18 @@ const swaggerUi = require('swagger-ui-express');
 const YAML = require('yamljs');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 const { poolPromise } = require('./db');
+const { ensureSchema } = require('../backend/src/utils/ensureSchema');
+
+const schemaReadyPromise = ensureSchema().catch((err) => {
+  console.warn('[ensureSchema]', err?.message || err);
+});
 
 const authAndUserRoutes = require('../backend/src/routes/authAndUserRoutes');
 const productRoutes = require('../backend/src/routes/productRoutes');
 const orderRoutes = require('../backend/src/routes/orderRoutes');
 const spaAndContactRoutes = require('../backend/src/routes/spaAndContactRoutes');
 const paymentRoutes = require('../backend/src/routes/paymentRoutes');
+const cartRoutes = require('../backend/src/routes/cartRoutes');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -27,9 +33,8 @@ app.use((err, req, res, next) => {
   return next(err);
 });
 
-// Phục vụ ảnh tĩnh tải lên (sản phẩm, v.v.) và thư mục ảnh public của storefront
+// Phục vụ ảnh tĩnh tải lên (sản phẩm, banner, v.v.)
 app.use('/uploads', express.static(path.join(__dirname, '../backend/uploads')));
-app.use('/images', express.static(path.join(__dirname, '../frontend/public/images')));
 
 // Swagger UI & OpenAPI JSON
 app.get('/openapi.json', (req, res, next) => {
@@ -60,6 +65,7 @@ app.get('/api/health', async (req, res) => {
   try {
     const pool = await poolPromise;
     await pool.query('SELECT 1 AS ok');
+    await schemaReadyPromise;
     res.status(200).json({
       status: 'OK',
       uptime: process.uptime(),
@@ -76,6 +82,7 @@ app.use('/api', productRoutes);
 app.use('/api', orderRoutes);
 app.use('/api', spaAndContactRoutes);
 app.use('/api', paymentRoutes);
+app.use('/api', cartRoutes);
 
 // Xử lý đường dẫn API không tồn tại
 app.use('/api/*', (req, res) => {

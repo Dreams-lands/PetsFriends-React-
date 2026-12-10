@@ -4,10 +4,13 @@ import {
   X,
   Phone,
   Sparkles,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import type { ServiceBookingRecord } from '../../data/mockData';
 import { SPA_PACKAGES, formatCurrency } from '../../data/mockData';
 import { STAFF_MEMBERS, type WorkspaceUserRole } from '../../data/adminData';
+import { VnDateInput, formatIsoToVnDate, formatMilitaryTimeSlot } from '../DateTimeFields';
 
 interface AdminAppointmentsViewProps {
   bookings: ServiceBookingRecord[];
@@ -18,17 +21,56 @@ interface AdminAppointmentsViewProps {
   onNotify: (msg: string) => void;
 }
 
-const WEEK_DAYS = [
-  { date: '2026-11-14', label: 'Thứ 7 · 14/11' },
-  { date: '2026-11-15', label: 'CN · 15/11' },
-  { date: '2026-11-16', label: 'Thứ 2 · 16/11' },
-  { date: '2026-11-17', label: 'Thứ 3 · 17/11' },
-  { date: '2026-11-18', label: 'Thứ 4 · 18/11' },
-  { date: '2026-11-19', label: 'Thứ 5 · 19/11' },
-  { date: '2026-11-20', label: 'Thứ 6 · 20/11' },
-];
+const formatLocalIsoDate = (d: Date): string => {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
 
-const TIME_SLOTS = ['09:00 Sáng', '10:30 Sáng', '14:00 Chiều', '16:00 Chiều'];
+const parseIsoLocal = (iso: string): Date => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1, 12, 0, 0, 0);
+};
+
+const getMondayIso = (iso: string): string => {
+  const dt = parseIsoLocal(iso);
+  const dow = dt.getDay();
+  const diffToMonday = dow === 0 ? -6 : 1 - dow;
+  dt.setDate(dt.getDate() + diffToMonday);
+  return formatLocalIsoDate(dt);
+};
+
+const addDaysIso = (iso: string, delta: number): string => {
+  const dt = parseIsoLocal(iso);
+  dt.setDate(dt.getDate() + delta);
+  return formatLocalIsoDate(dt);
+};
+
+const VN_DAY_NAMES = ['CN', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
+
+const buildWeekDays = (weekStartIso: string) => {
+  return Array.from({ length: 7 }, (_, i) => {
+    const date = addDaysIso(weekStartIso, i);
+    const dt = parseIsoLocal(date);
+    const dd = String(dt.getDate()).padStart(2, '0');
+    const mm = String(dt.getMonth() + 1).padStart(2, '0');
+    return {
+      date,
+      label: `${VN_DAY_NAMES[dt.getDay()]} · ${dd}/${mm}`,
+      shortDate: `${dd}/${mm}`,
+    };
+  });
+};
+
+const DEFAULT_TIME_SLOTS = [
+  '09:00',
+  '10:30',
+  '14:00',
+  '15:30',
+  '16:00',
+  '17:00',
+];
 
 const BOOKING_STATUS_META: Record<
   ServiceBookingRecord['status'],
@@ -59,7 +101,11 @@ export const AdminAppointmentsView: React.FC<AdminAppointmentsViewProps> = ({
   onAssignStaff,
   onNotify,
 }) => {
+  const todayIso = useMemo(() => formatLocalIsoDate(new Date()), []);
+  const currentWeekMonday = useMemo(() => getMondayIso(todayIso), [todayIso]);
+
   const [viewMode, setViewMode] = useState<'week' | 'list'>('week');
+  const [selectedWeekStart, setSelectedWeekStart] = useState<string>(currentWeekMonday);
   const [staffFilter, setStaffFilter] = useState<string>('all');
   const [serviceFilter, setServiceFilter] = useState<string>('all');
   const [selectedBooking, setSelectedBooking] = useState<ServiceBookingRecord | null>(null);
@@ -70,10 +116,24 @@ export const AdminAppointmentsView: React.FC<AdminAppointmentsViewProps> = ({
   const [newCustomerName, setNewCustomerName] = useState('');
   const [newCustomerPhone, setNewCustomerPhone] = useState('');
   const [newServiceId, setNewServiceId] = useState(SPA_PACKAGES[0].id);
-  const [newDate, setNewDate] = useState('2026-11-18');
-  const [newTimeSlot, setNewTimeSlot] = useState(TIME_SLOTS[0]);
+  const [newDate, setNewDate] = useState(todayIso);
+  const [newTimeSlot, setNewTimeSlot] = useState(DEFAULT_TIME_SLOTS[0]);
   const [newStaff, setNewStaff] = useState(STAFF_MEMBERS[0]);
   const [newNote, setNewNote] = useState('');
+
+  const weekDays = useMemo(() => buildWeekDays(selectedWeekStart), [selectedWeekStart]);
+  const weekRangeLabel = `${weekDays[0].shortDate} – ${weekDays[6].shortDate}`;
+
+  const timeSlots = useMemo(() => {
+    const extras = new Set<string>();
+    for (const b of bookings) {
+      const normalized = b.timeSlot ? formatMilitaryTimeSlot(b.timeSlot) : '';
+      if (normalized && !DEFAULT_TIME_SLOTS.includes(normalized)) {
+        extras.add(normalized);
+      }
+    }
+    return [...DEFAULT_TIME_SLOTS, ...Array.from(extras)];
+  }, [bookings]);
 
   const upcomingCount = useMemo(
     () => bookings.filter((b) => b.status === 'upcoming').length,
@@ -91,6 +151,12 @@ export const AdminAppointmentsView: React.FC<AdminAppointmentsViewProps> = ({
       return matchStaff && matchService;
     });
   }, [bookings, staffFilter, serviceFilter]);
+
+  const weekDateSet = useMemo(() => new Set(weekDays.map((d) => d.date)), [weekDays]);
+  const weekBookingsCount = useMemo(
+    () => filteredBookings.filter((b) => weekDateSet.has(b.date)).length,
+    [filteredBookings, weekDateSet]
+  );
 
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -129,7 +195,8 @@ export const AdminAppointmentsView: React.FC<AdminAppointmentsViewProps> = ({
             Lịch hẹn Dịch vụ Chăm sóc
           </h1>
           <p className="text-[13px] text-[#52657a] mt-1 tabular-nums">
-            <strong className="text-[#17324d]">{bookings.length}</strong> lịch tuần này (14/11 – 20/11) ·{' '}
+            <strong className="text-[#17324d]">{weekBookingsCount}</strong> lịch tuần ({weekRangeLabel}) ·{' '}
+            <strong className="text-[#17324d]">{filteredBookings.length}</strong> tổng lịch ·{' '}
             <strong className="text-[#c2410c]">{upcomingCount}</strong> sắp tới ·{' '}
             <strong className="text-emerald-700">{completedCount}</strong> hoàn thành ·{' '}
             <span>{STAFF_MEMBERS.length} chuyên viên</span>
@@ -176,6 +243,40 @@ export const AdminAppointmentsView: React.FC<AdminAppointmentsViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {viewMode === 'week' && (
+            <div className="inline-flex items-center rounded-xl border border-[#dfe6f0] bg-[#f8faff] p-0.5 text-[12px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setSelectedWeekStart((prev) => addDaysIso(prev, -7))}
+                aria-label="Tuần trước"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[#52657a] hover:text-[#17324d] hover:bg-white cursor-pointer transition-colors"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>Tuần trước</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedWeekStart(currentWeekMonday)}
+                className={`px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors tabular-nums ${
+                  selectedWeekStart === currentWeekMonday
+                    ? 'bg-white text-[#0667d0] font-bold shadow-xs'
+                    : 'text-[#17324d] hover:bg-white'
+                }`}
+              >
+                Tuần này ({weekRangeLabel})
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedWeekStart((prev) => addDaysIso(prev, 7))}
+                aria-label="Tuần sau"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[#52657a] hover:text-[#17324d] hover:bg-white cursor-pointer transition-colors"
+              >
+                <span>Tuần sau</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
           <select
             value={staffFilter}
             aria-label="Lọc theo chuyên viên"
@@ -216,13 +317,13 @@ export const AdminAppointmentsView: React.FC<AdminAppointmentsViewProps> = ({
                 <div className="p-3 font-bold text-[#52657a] border-r border-[#eef2f7]">
                   Khung giờ
                 </div>
-                {WEEK_DAYS.map((day) => {
+                {weekDays.map((day) => {
                   const dayCount = filteredBookings.filter((b) => b.date === day.date).length;
                   return (
                     <div
                       key={day.date}
                       className={`p-3 border-r last:border-r-0 border-[#eef2f7] ${
-                        day.date === '2026-11-18' ? 'bg-[#fff7f0]' : ''
+                        day.date === todayIso ? 'bg-[#fff7f0]' : ''
                       }`}
                     >
                       <div className="font-extrabold text-[#17324d]">{day.label}</div>
@@ -233,14 +334,16 @@ export const AdminAppointmentsView: React.FC<AdminAppointmentsViewProps> = ({
               </div>
 
               {/* Time Rows */}
-              {TIME_SLOTS.map((slot) => (
+              {timeSlots.map((slot) => (
                 <div key={slot} className="grid grid-cols-8 border-b last:border-b-0 border-[#eef2f7] min-h-[120px]">
                   <div className="p-3 text-[11px] font-bold text-[#52657a] border-r border-[#eef2f7] bg-[#fcfdff]">
                     {slot}
                   </div>
-                  {WEEK_DAYS.map((day) => {
+                  {weekDays.map((day) => {
                     const cellBookings = filteredBookings.filter(
-                      (b) => b.date === day.date && b.timeSlot === slot
+                      (b) =>
+                        b.date === day.date &&
+                        formatMilitaryTimeSlot(b.timeSlot) === slot
                     );
                     return (
                       <div
@@ -314,7 +417,7 @@ export const AdminAppointmentsView: React.FC<AdminAppointmentsViewProps> = ({
                 <div className="text-[13px] font-semibold text-[#52657a]">{bk.serviceName}</div>
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#eef2f7] text-[12px]">
                   <span className="text-[#52657a]">
-                    {bk.date} · {bk.timeSlot} · NV: <strong>{bk.staffName || 'Linh Phạm'}</strong>
+                    {formatIsoToVnDate(bk.date)} · {formatMilitaryTimeSlot(bk.timeSlot)} · NV: <strong>{bk.staffName || 'Linh Phạm'}</strong>
                   </span>
                   <strong className="text-[#0667d0] tabular-nums">{formatCurrency(bk.price)}</strong>
                 </div>
@@ -334,7 +437,7 @@ export const AdminAppointmentsView: React.FC<AdminAppointmentsViewProps> = ({
                   Chi tiết lịch hẹn #{selectedBooking.id}
                 </h2>
                 <div className="text-[12px] text-[#52657a]">
-                  {selectedBooking.date} · {selectedBooking.timeSlot}
+                  {formatIsoToVnDate(selectedBooking.date)} · {formatMilitaryTimeSlot(selectedBooking.timeSlot)}
                 </div>
               </div>
               <button
@@ -533,27 +636,21 @@ export const AdminAppointmentsView: React.FC<AdminAppointmentsViewProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[12px] font-bold text-[#17324d] mb-1">Ngày hẹn</label>
-                  <select
+                  <label className="block text-[12px] font-bold text-[#17324d] mb-1">Ngày hẹn (Ngày/Tháng/Năm)</label>
+                  <VnDateInput
+                    min={todayIso}
                     value={newDate}
-                    onChange={(e) => setNewDate(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-[#dfe6f0] bg-[#f8faff] text-[13px]"
-                  >
-                    {WEEK_DAYS.map((d) => (
-                      <option key={d.date} value={d.date}>
-                        {d.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setNewDate}
+                  />
                 </div>
                 <div>
-                  <label className="block text-[12px] font-bold text-[#17324d] mb-1">Khung giờ</label>
+                  <label className="block text-[12px] font-bold text-[#17324d] mb-1">Khung giờ (24h)</label>
                   <select
                     value={newTimeSlot}
                     onChange={(e) => setNewTimeSlot(e.target.value)}
                     className="w-full h-10 px-3 rounded-xl border border-[#dfe6f0] bg-[#f8faff] text-[13px]"
                   >
-                    {TIME_SLOTS.map((t) => (
+                    {DEFAULT_TIME_SLOTS.map((t) => (
                       <option key={t} value={t}>
                         {t}
                       </option>

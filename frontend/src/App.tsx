@@ -44,7 +44,6 @@ import {
   Wallet,
   Banknote,
   Store,
-  PackageSearch,
   Loader2,
 } from "lucide-react";
 import type {
@@ -81,6 +80,7 @@ import {
 import {
   petsFriendApi,
   getApiErrorMessage,
+  getStoredAuthToken,
   setStoredAuthToken,
   type AuthUserDto,
   type OnlinePaymentSessionDto,
@@ -117,12 +117,74 @@ import {
   type ConfirmDialogState,
 } from "./components/ConfirmDialog";
 import { PaymentQrModal } from "./components/PaymentQrModal";
-import { useModalFocusTrap } from "./lib/useModalFocusTrap";
 import { useThemeDroplet } from "./lib/useThemeDroplet";
 import {
   DEFAULT_PRODUCT_IMAGE_FALLBACK,
   handleProductImageError,
 } from "./lib/utils";
+import {
+  VnDateInput,
+  formatIsoToVnDate,
+} from "./components/DateTimeFields";
+
+interface GoogleTokenResponse {
+  access_token?: string;
+  error?: string;
+}
+
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        oauth2?: {
+          initTokenClient: (config: {
+            client_id: string;
+            scope: string;
+            callback: (resp: GoogleTokenResponse) => void;
+            error_callback?: () => void;
+          }) => { requestAccessToken: (opts?: { prompt?: string }) => void };
+        };
+      };
+    };
+  }
+}
+
+const GOOGLE_CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID || "").trim();
+const MISSING_OAUTH_CONFIG_MSG =
+  "Chưa cấu hình VITE_GOOGLE_CLIENT_ID trong file .env để đăng nhập Google.";
+
+const loadedScriptPromises = new Map<string, Promise<void>>();
+function loadExternalScript(src: string, id: string): Promise<void> {
+  if (typeof document === "undefined") return Promise.resolve();
+  const existingPromise = loadedScriptPromises.get(id);
+  if (existingPromise) return existingPromise;
+
+  const existingEl = document.getElementById(id) as HTMLScriptElement | null;
+  if (existingEl && existingEl.dataset.loaded === "true") {
+    return Promise.resolve();
+  }
+
+  const p = new Promise<void>((resolve, reject) => {
+    const script = existingEl || document.createElement("script");
+    script.id = id;
+    script.src = src;
+    script.async = true;
+    script.defer = true;
+    script.onload = () => {
+      script.dataset.loaded = "true";
+      resolve();
+    };
+    script.onerror = () => {
+      loadedScriptPromises.delete(id);
+      reject(new Error(`Không thể tải SDK từ ${src}`));
+    };
+    if (!existingEl) {
+      document.head.appendChild(script);
+    }
+  });
+  loadedScriptPromises.set(id, p);
+  return p;
+}
 
 function isLegacyOrStaleRemoteImage(
   src: string | undefined,
@@ -130,10 +192,10 @@ function isLegacyOrStaleRemoteImage(
 ): boolean {
   const trimmed = (src || "").trim();
   if (!trimmed) return true;
-  if (trimmed.startsWith("/images/prod-")) return true;
+  if (trimmed.startsWith("/images/")) return true;
   if (
     trimmed.includes("images.unsplash.com") &&
-    Boolean(catalogImage && catalogImage.startsWith("/images/products/"))
+    Boolean(catalogImage && catalogImage.startsWith("/uploads/products/"))
   ) {
     return true;
   }
@@ -250,19 +312,152 @@ interface OrderSnapshot {
   paymentMethod?: string;
   paymentMethodCode?: PaymentMethodId;
   failReason?: string;
-  isGuest?: boolean;
+  emailConfirmation?: {
+    sent: boolean;
+    recipientEmail?: string;
+    error?: string;
+  };
 }
 
 const AUTH_STORAGE_KEY = "petsfriend_auth_user";
+const PENDING_INTENT_KEY = "petsfriend_pending_intent";
+
+type PendingActionType =
+  | "add-to-cart"
+  | "buy-now"
+  | "focus-review"
+  | "booking-spa"
+  | "newsletter"
+  | "contact";
+
+interface PendingIntent {
+  returnUrl: string;
+  returnPage: PageId;
+  action?: PendingActionType;
+  productId?: string;
+  qty?: number;
+  size?: string;
+  packageId?: string;
+  date?: string;
+  timeSlot?: string;
+  petType?: string;
+  note?: string;
+  email?: string;
+  topic?: string;
+  message?: string;
+}
+
+const loadPendingIntent = (): PendingIntent | null => {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(PENDING_INTENT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PendingIntent;
+    return parsed && typeof parsed.returnUrl === "string" ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+const savePendingIntent = (intent: PendingIntent | null): void => {
+  if (typeof window === "undefined") return;
+  try {
+    if (intent) {
+      window.sessionStorage.setItem(PENDING_INTENT_KEY, JSON.stringify(intent));
+    } else {
+      window.sessionStorage.removeItem(PENDING_INTENT_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+};
+
+const getCartCacheKey = (userId: number) => `petsfriend_cart_u_${userId}`;
+const getCartDirtyKey = (userId: number) => `petsfriend_cart_dirty_u_${userId}`;
+
+const loadCachedUserCart = (userId?: number | null): CartItem[] => {
+  if (typeof window === "undefined" || !userId) return [];
+  try {
+    const raw = window.localStorage.getItem(getCartCacheKey(userId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as CartItem[]) : [];
+  } catch {
+    return [];
+  }
+};
+
+const saveCachedUserCart = (
+  userId?: number | null,
+  items: CartItem[] = [],
+  dirty?: boolean,
+): void => {
+  if (typeof window === "undefined" || !userId) return;
+  try {
+    window.localStorage.setItem(getCartCacheKey(userId), JSON.stringify(items));
+    if (dirty === true) {
+      window.localStorage.setItem(getCartDirtyKey(userId), "1");
+    } else if (dirty === false) {
+      window.localStorage.removeItem(getCartDirtyKey(userId));
+    }
+  } catch {
+    // ignore storage errors
+  }
+};
+
+const hasDirtyUserCart = (userId?: number | null): boolean => {
+  if (typeof window === "undefined" || !userId) return false;
+  try {
+    return window.localStorage.getItem(getCartDirtyKey(userId)) === "1";
+  } catch {
+    return false;
+  }
+};
+
+const clearCachedUserCart = (userId?: number | null): void => {
+  if (typeof window === "undefined" || !userId) return;
+  try {
+    window.localStorage.removeItem(getCartCacheKey(userId));
+    window.localStorage.removeItem(getCartDirtyKey(userId));
+  } catch {
+    // ignore storage errors
+  }
+};
 
 const loadSavedAuthUser = (): AuthUserDto | null => {
   if (typeof window === "undefined") return null;
   try {
+    if (!getStoredAuthToken()) {
+      window.localStorage.removeItem(AUTH_STORAGE_KEY);
+      return null;
+    }
     const raw = window.localStorage.getItem(AUTH_STORAGE_KEY);
     return raw ? (JSON.parse(raw) as AuthUserDto) : null;
   } catch {
     return null;
   }
+};
+
+interface ConfirmOrderQuery {
+  orderCode: string;
+  token: string;
+  confirmed: string;
+  status: string;
+  error: string;
+}
+
+const readConfirmOrderParamsFromLocation = (): ConfirmOrderQuery => {
+  if (typeof window === "undefined") {
+    return { orderCode: "", token: "", confirmed: "", status: "", error: "" };
+  }
+  const p = new URLSearchParams(window.location.search);
+  return {
+    orderCode: (p.get("orderCode") || "").trim(),
+    token: (p.get("token") || "").trim(),
+    confirmed: (p.get("confirmed") || "").trim(),
+    status: (p.get("status") || "").trim(),
+    error: (p.get("error") || "").trim(),
+  };
 };
 
 const STORE_PICKUP_INFO = {
@@ -324,7 +519,7 @@ const HERO_BANNERS: Array<{
     desc: "Thuốc đặc trị nấm da, nhỏ gáy phòng ve rận và sữa tắm dưỡng lông dịu nhẹ cho chó mèo.",
     ctaLabel: "Xem thuốc & làm đẹp",
     ctaCategory: "hygiene",
-    image: "/images/hero-vet-banner.jpg",
+    image: "/uploads/products/hero-banners/hero-vet-banner.jpg",
     imageAlt:
       "Bộ sản phẩm thuốc trị nấm và sữa tắm chăm sóc da lông cho thú cưng",
   },
@@ -335,7 +530,7 @@ const HERO_BANNERS: Array<{
     desc: "Pate tươi nguyên miếng, hạt khô cân bằng dưỡng chất nhập khẩu chính ngạch.",
     ctaLabel: "Khám phá dinh dưỡng & pate",
     ctaCategory: "food",
-    image: "/images/hero-pate-banner.jpg",
+    image: "/uploads/products/hero-banners/hero-pate-banner.jpg",
     imageAlt: "Pate tươi và hạt dinh dưỡng cao cấp cho chó mèo",
   },
   {
@@ -345,47 +540,320 @@ const HERO_BANNERS: Array<{
     desc: "Quy trình tắm thảo mộc 7 bước chuẩn y khoa, cắt tỉa tạo kiểu và khách sạn giám sát 24/7.",
     ctaLabel: "Khám phá dịch vụ chăm sóc",
     ctaPage: "service",
-    image: "/images/hero-spa-banner.jpg",
+    image: "/uploads/products/hero-banners/hero-spa-banner.jpg",
     imageAlt: "Dịch vụ chăm sóc tắm gội và tạo kiểu chuẩn y khoa cho thú cưng",
   },
 ];
 
-const TODAY_ISO = new Date().toISOString().slice(0, 10);
+const getLocalIsoToday = (): string => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+};
 
-const getInitialPage = (savedUser: AuthUserDto | null): PageId => {
-  if (typeof window === "undefined") return "home";
-  const hash = window.location.hash.replace(/^#\/?/, "").toLowerCase();
-  const query = new URLSearchParams(window.location.search)
-    .get("page")
-    ?.toLowerCase();
-  if (
-    hash === "admin" ||
-    query === "admin" ||
-    hash === "staff" ||
-    query === "staff"
-  ) {
-    if (
-      savedUser &&
-      (savedUser.role === "admin" || savedUser.role === "staff")
-    ) {
-      return "admin";
-    }
-    return "login";
+const TODAY_ISO = getLocalIsoToday();
+
+const CATEGORY_SLUGS: Record<Exclude<ProductCategory, "spa">, string> = {
+  food: "dinh-duong",
+  hygiene: "ve-sinh",
+  bed: "nem-ngu",
+  backpack: "balo-phu-kien",
+};
+
+const SLUG_TO_CATEGORY: Record<string, Exclude<ProductCategory, "spa">> = {
+  "dinh-duong": "food",
+  "ve-sinh": "hygiene",
+  "nem-ngu": "bed",
+  "balo-phu-kien": "backpack",
+};
+
+const PET_SLUGS: Record<"dog" | "cat", string> = {
+  dog: "cho",
+  cat: "meo",
+};
+
+const SLUG_TO_PET: Record<string, "dog" | "cat"> = {
+  cho: "dog",
+  meo: "cat",
+};
+
+const SIMPLE_ROUTES: Record<string, PageId> = {
+  "/": "home",
+  "/khuyen-mai": "promotions",
+  "/dich-vu": "service",
+  "/lien-he": "contact",
+  "/gio-hang": "cart",
+  "/dang-nhap": "login",
+  "/dang-ky": "register",
+  "/dat-hang-thanh-cong": "checkout-success",
+  "/dat-hang-that-bai": "checkout-fail",
+  "/xac-nhan-don-hang": "confirm-order",
+};
+
+interface ParsedRouteState {
+  page: PageId;
+  category: "all" | ProductCategory;
+  petScope: "all" | "dog" | "cat";
+  productId: string;
+  searchQuery: string;
+  returnPage: PageId;
+  redirected: boolean;
+}
+
+const safeDecodeSegment = (seg: string): string => {
+  try {
+    return decodeURIComponent(seg);
+  } catch {
+    return seg;
   }
-  return "home";
+};
+
+const parseRouteFromPathSearchHash = (
+  fullPath: string,
+  auth: {
+    isAuthenticated: boolean;
+    canAccessAdmin: boolean;
+  },
+): ParsedRouteState => {
+  const fallback: ParsedRouteState = {
+    page: "home",
+    category: "all",
+    petScope: "all",
+    productId: CATALOG_PRODUCTS[0].id,
+    searchQuery: "",
+    returnPage: "home",
+    redirected: false,
+  };
+
+  let urlObj: URL;
+  try {
+    urlObj = new URL(fullPath, "http://localhost");
+  } catch {
+    return fallback;
+  }
+
+  const rawPath = urlObj.pathname.replace(/\/+$/, "") || "/";
+  const path = rawPath.toLowerCase();
+  const hash = urlObj.hash.replace(/^#\/?/, "").toLowerCase();
+  const params = urlObj.searchParams;
+  const pageParam = params.get("page")?.toLowerCase();
+
+  if (
+    path === "/quan-tri" ||
+    path === "/admin" ||
+    path === "/staff" ||
+    hash === "admin" ||
+    hash === "staff" ||
+    pageParam === "admin" ||
+    pageParam === "staff"
+  ) {
+    return auth.canAccessAdmin
+      ? { ...fallback, page: "admin", returnPage: "admin" }
+      : {
+          ...fallback,
+          page: "login",
+          returnPage: "admin",
+          redirected: true,
+        };
+  }
+
+  if (path === "/tai-khoan") {
+    return auth.isAuthenticated
+      ? { ...fallback, page: "account" }
+      : {
+          ...fallback,
+          page: "login",
+          returnPage: "account",
+          redirected: true,
+        };
+  }
+
+  if (
+    path === "/gio-hang" ||
+    path === "/dat-hang-thanh-cong" ||
+    path === "/dat-hang-that-bai"
+  ) {
+    return auth.isAuthenticated
+      ? { ...fallback, page: SIMPLE_ROUTES[path] }
+      : {
+          ...fallback,
+          page: "login",
+          returnPage: path === "/gio-hang" ? "cart" : "account",
+          redirected: true,
+        };
+  }
+
+  if (SIMPLE_ROUTES[path]) {
+    return { ...fallback, page: SIMPLE_ROUTES[path] };
+  }
+
+  if (path.startsWith("/chi-tiet/")) {
+    const seg = rawPath.slice("/chi-tiet/".length);
+    if (seg) {
+      return {
+        ...fallback,
+        page: "product",
+        productId: safeDecodeSegment(seg),
+      };
+    }
+  }
+
+  if (path === "/san-pham" || path.startsWith("/san-pham/")) {
+    const seg = path === "/san-pham" ? "" : rawPath.slice("/san-pham/".length);
+    const segLower = seg.toLowerCase();
+    const q = params.get("q") ?? "";
+    const catParam = params.get("cat")?.toLowerCase() ?? "";
+    const petParam = params.get("pet")?.toLowerCase() ?? "";
+
+    if (!seg) {
+      return {
+        ...fallback,
+        page: "search",
+        category:
+          SLUG_TO_CATEGORY[catParam] || (catParam === "spa" ? "spa" : "all"),
+        petScope: SLUG_TO_PET[petParam] || "all",
+        searchQuery: q,
+      };
+    }
+    if (SLUG_TO_CATEGORY[segLower]) {
+      return {
+        ...fallback,
+        page: "search",
+        category: SLUG_TO_CATEGORY[segLower],
+        petScope: SLUG_TO_PET[petParam] || "all",
+        searchQuery: q,
+      };
+    }
+    if (SLUG_TO_PET[segLower]) {
+      return {
+        ...fallback,
+        page: "search",
+        category: SLUG_TO_CATEGORY[catParam] || "all",
+        petScope: SLUG_TO_PET[segLower],
+        searchQuery: q,
+      };
+    }
+    return {
+      ...fallback,
+      page: "product",
+      productId: safeDecodeSegment(seg),
+    };
+  }
+
+  return fallback;
+};
+
+const parseRouteFromLocation = (auth: {
+  isAuthenticated: boolean;
+  canAccessAdmin: boolean;
+}): ParsedRouteState => {
+  if (typeof window === "undefined") {
+    return parseRouteFromPathSearchHash("/", auth);
+  }
+  return parseRouteFromPathSearchHash(
+    window.location.pathname + window.location.search + window.location.hash,
+    auth,
+  );
+};
+
+const buildRouteUrl = (
+  page: PageId,
+  opts: {
+    category: "all" | ProductCategory;
+    petScope: "all" | "dog" | "cat";
+    productId: string;
+    searchQuery: string;
+  },
+): string => {
+  switch (page) {
+    case "home":
+      return "/";
+    case "promotions":
+      return "/khuyen-mai";
+    case "service":
+      return "/dich-vu";
+    case "contact":
+      return "/lien-he";
+    case "cart":
+      return "/gio-hang";
+    case "login":
+      return "/dang-nhap";
+    case "register":
+      return "/dang-ky";
+    case "account":
+      return "/tai-khoan";
+    case "checkout-success":
+      return "/dat-hang-thanh-cong";
+    case "checkout-fail":
+      return "/dat-hang-that-bai";
+    case "confirm-order":
+      return "/xac-nhan-don-hang";
+    case "admin":
+      return "/quan-tri";
+    case "product":
+      return `/san-pham/${encodeURIComponent(opts.productId || CATALOG_PRODUCTS[0].id)}`;
+    case "search": {
+      const params = new URLSearchParams();
+      let pathname = "/san-pham";
+      if (opts.category !== "all" && opts.category !== "spa") {
+        pathname = `/san-pham/${CATEGORY_SLUGS[opts.category]}`;
+        if (opts.petScope !== "all") {
+          params.set("pet", PET_SLUGS[opts.petScope]);
+        }
+      } else if (opts.petScope !== "all") {
+        pathname = `/san-pham/${PET_SLUGS[opts.petScope]}`;
+      } else if (opts.category === "spa") {
+        params.set("cat", "spa");
+      }
+      const trimmedQ = opts.searchQuery.trim();
+      if (trimmedQ) {
+        params.set("q", trimmedQ);
+      }
+      const qs = params.toString();
+      return qs ? `${pathname}?${qs}` : pathname;
+    }
+  }
 };
 
 export function App() {
   const initialSavedUser = useMemo(() => loadSavedAuthUser(), []);
-
-  const [currentPage, setCurrentPage] = useState<PageId>(() =>
-    getInitialPage(initialSavedUser),
+  const initialRoute = useMemo(
+    () =>
+      parseRouteFromLocation({
+        isAuthenticated: Boolean(initialSavedUser),
+        canAccessAdmin:
+          Boolean(initialSavedUser) &&
+          (initialSavedUser?.role === "admin" ||
+            initialSavedUser?.role === "staff"),
+      }),
+    [initialSavedUser],
   );
+  const historySyncModeRef = useRef<"push" | "replace" | "none">("replace");
+
+  const [currentPage, setCurrentPage] = useState<PageId>(initialRoute.page);
   const [returnPage, setReturnPage] = useState<PageId>(() => {
-    if (typeof window === "undefined") return "home";
-    const hash = window.location.hash.replace(/^#\/?/, "").toLowerCase();
-    return hash === "admin" || hash === "staff" ? "admin" : "home";
+    if (initialRoute.redirected) return initialRoute.returnPage;
+    return loadPendingIntent()?.returnPage ?? initialRoute.returnPage;
   });
+  const [pendingResumeAction, setPendingResumeAction] =
+    useState<PendingActionType | null>(null);
+  const resumingIntentRef = useRef(false);
+
+  useEffect(() => {
+    if (!initialRoute.redirected) return;
+    const returnUrl =
+      initialRoute.returnPage === "admin"
+        ? "/quan-tri"
+        : initialRoute.returnPage === "cart"
+          ? "/gio-hang"
+          : "/tai-khoan";
+    savePendingIntent({
+      returnUrl,
+      returnPage: initialRoute.returnPage,
+    });
+  }, [initialRoute.redirected, initialRoute.returnPage]);
   const [heroSlide, setHeroSlide] = useState(0);
   const { theme, toggleWithDroplet } = useThemeDroplet();
 
@@ -426,6 +894,9 @@ export function App() {
     initialSavedUser?.phone ?? "0909 123 456",
   );
   const [userGender, setUserGender] = useState("Nam");
+  const [hasLocalPassword, setHasLocalPassword] = useState<boolean>(
+    initialSavedUser?.hasLocalPassword ?? true,
+  );
   const [accountTab, setAccountTab] = useState<AccountTab>("profile");
   const [addresses, setAddresses] =
     useState<AddressRecord[]>(INITIAL_ADDRESSES);
@@ -434,11 +905,13 @@ export function App() {
   const [bookings, setBookings] = useState<ServiceBookingRecord[]>([]);
 
   // Catalog, Promotions & Search State
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(initialRoute.searchQuery);
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<
     "all" | ProductCategory
-  >("all");
-  const [petScope, setPetScope] = useState<"all" | "dog" | "cat">("all");
+  >(initialRoute.category);
+  const [petScope, setPetScope] = useState<"all" | "dog" | "cat">(
+    initialRoute.petScope,
+  );
   const [selectedSubTypes, setSelectedSubTypes] = useState<ProductSubType[]>(
     [],
   );
@@ -461,13 +934,16 @@ export function App() {
 
   // Product Detail & Reviews State
   const [selectedProductId, setSelectedProductId] = useState<string>(
-    CATALOG_PRODUCTS[0].id,
+    initialRoute.productId,
   );
   const [activeGalleryIdx, setActiveGalleryIdx] = useState(0);
   const [productQuantity, setProductQuantity] = useState(1);
-  const [productSelectedSize, setProductSelectedSize] = useState(
-    CATALOG_PRODUCTS[0].sizes[0],
-  );
+  const [productSelectedSize, setProductSelectedSize] = useState(() => {
+    const matched = CATALOG_PRODUCTS.find(
+      (p) => p.id === initialRoute.productId,
+    );
+    return (matched || CATALOG_PRODUCTS[0]).sizes[0];
+  });
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewPetTag, setReviewPetTag] = useState("");
   const [reviewComment, setReviewComment] = useState("");
@@ -477,7 +953,15 @@ export function App() {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Cart & Order State
-  const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  const [cartItems, setCartItems] = useState<CartItem[]>(() =>
+    loadCachedUserCart(initialSavedUser?.userId),
+  );
+  const cartItemsRef = useRef<CartItem[]>(cartItems);
+  useEffect(() => {
+    cartItemsRef.current = cartItems;
+  }, [cartItems]);
+  const cartHydratedForUserRef = useRef<number | null>(null);
+  const cartSyncSeqRef = useRef(0);
   const [shippingAddress, setShippingAddress] = useState(
     INITIAL_ADDRESSES.find((a) => a.isDefault)?.address ||
       "128 Nguyễn Huệ, Quận 1, TP.HCM",
@@ -494,19 +978,25 @@ export function App() {
   const [checkoutEmail, setCheckoutEmail] = useState(
     initialSavedUser?.email ?? "",
   );
-  const [checkoutAddress, setCheckoutAddress] = useState("");
   const [checkoutNote, setCheckoutNote] = useState("");
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
-  const [lookupOpen, setLookupOpen] = useState(false);
-  const lookupModalRef = useRef<HTMLDivElement>(null);
-  useModalFocusTrap(lookupOpen, () => setLookupOpen(false), lookupModalRef);
-  const [lookupPhone, setLookupPhone] = useState("");
-  const [lookupCode, setLookupCode] = useState("");
-  const [lookupError, setLookupError] = useState<string | null>(null);
-  const [lookupResult, setLookupResult] = useState<LookupOrderEntry | null>(
-    null,
-  );
   const [lastOrder, setLastOrder] = useState<OrderSnapshot | null>(null);
+  const [confirmOrderQuery, setConfirmOrderQuery] = useState<ConfirmOrderQuery>(
+    () => readConfirmOrderParamsFromLocation(),
+  );
+  const [confirmOrderState, setConfirmOrderState] = useState<{
+    status: "idle" | "loading" | "success" | "error";
+    orderCode: string;
+    message: string;
+    order: LookupOrderEntry | null;
+  }>({
+    status: "idle",
+    orderCode: "",
+    message: "",
+    order: null,
+  });
+  const confirmAttemptedKeyRef = useRef<string | null>(null);
+  const [socialLoading, setSocialLoading] = useState<"google" | null>(null);
   const [activeQrSession, setActiveQrSession] =
     useState<OnlinePaymentSessionDto | null>(null);
   const [qrSessionMeta, setQrSessionMeta] = useState<{
@@ -522,7 +1012,7 @@ export function App() {
   const [bookingPetType, setBookingPetType] = useState("Chó nhỏ (< 5kg)");
   const [selectedPackageId, setSelectedPackageId] = useState("pkg-3");
   const [bookingDate, setBookingDate] = useState(TODAY_ISO);
-  const [bookingTime, setBookingTime] = useState("10:30 Sáng");
+  const [bookingTime, setBookingTime] = useState("10:30");
   const [ownerName, setOwnerName] = useState(initialSavedUser?.fullName ?? "");
   const [ownerPhone, setOwnerPhone] = useState(initialSavedUser?.phone ?? "");
   const [petNote, setPetNote] = useState("");
@@ -561,45 +1051,52 @@ export function App() {
     }, 3200);
   }, []);
 
-  // Tải toàn bộ dữ liệu thật từ MySQL ngay khi mở ứng dụng
-  const syncBackendData = useCallback(async () => {
-    const [prodRes, pkgRes, ordRes, bkRes, gwRes] = await Promise.allSettled([
-      petsFriendApi.getProducts(),
-      petsFriendApi.getSpaPackages(),
-      petsFriendApi.getOrders(),
-      petsFriendApi.getBookings(),
-      petsFriendApi.getPaymentGateways(),
-    ]);
+  // Tải toàn bộ dữ liệu thật từ MySQL (chỉ gọi đơn hàng & lịch hẹn khi đã đăng nhập)
+  const syncBackendData = useCallback(
+    async (authenticatedOverride?: boolean) => {
+      const hasAuth =
+        (authenticatedOverride ?? isLoggedIn) && Boolean(getStoredAuthToken());
 
-    if (prodRes.status === "fulfilled" && prodRes.value.length > 0) {
-      setProducts(mergeCatalogWithBackendProducts(prodRes.value));
-    }
-    if (pkgRes.status === "fulfilled" && pkgRes.value.length > 0) {
-      setSpaPackages(pkgRes.value);
-    }
-    if (ordRes.status === "fulfilled") {
-      setLookupEntries(ordRes.value);
-    }
-    if (bkRes.status === "fulfilled") {
-      setBookings(bkRes.value);
-    }
-    if (gwRes.status === "fulfilled" && gwRes.value) {
-      setPaymentGateways((prev) => ({
-        ...prev,
-        codEnabled: gwRes.value.codEnabled ?? prev.codEnabled,
-        codNote: gwRes.value.codNote ?? prev.codNote,
-        vnpayEnabled: gwRes.value.vnpayEnabled ?? prev.vnpayEnabled,
-        vnpayTmnCode: gwRes.value.vnpayTmnCode || prev.vnpayTmnCode,
-        vnpayEnvironment: gwRes.value.vnpayEnvironment || prev.vnpayEnvironment,
-        vnpayHashSecret: gwRes.value.vnpayHashSecret || prev.vnpayHashSecret,
-        momoEnabled: gwRes.value.momoEnabled ?? prev.momoEnabled,
-        momoPartnerCode: gwRes.value.momoPartnerCode || prev.momoPartnerCode,
-        momoEnvironment: gwRes.value.momoEnvironment || prev.momoEnvironment,
-        momoAccessKey: gwRes.value.momoAccessKey || prev.momoAccessKey,
-        momoSecretKey: gwRes.value.momoSecretKey || prev.momoSecretKey,
-      }));
-    }
-  }, []);
+      const [prodRes, pkgRes, ordRes, bkRes, gwRes] = await Promise.allSettled([
+        petsFriendApi.getProducts(),
+        petsFriendApi.getSpaPackages(),
+        hasAuth ? petsFriendApi.getOrders() : Promise.resolve(null),
+        hasAuth ? petsFriendApi.getBookings() : Promise.resolve(null),
+        petsFriendApi.getPaymentGateways(),
+      ]);
+
+      if (prodRes.status === "fulfilled" && prodRes.value.length > 0) {
+        setProducts(mergeCatalogWithBackendProducts(prodRes.value));
+      }
+      if (pkgRes.status === "fulfilled" && pkgRes.value.length > 0) {
+        setSpaPackages(pkgRes.value);
+      }
+      if (hasAuth && ordRes.status === "fulfilled" && ordRes.value) {
+        setLookupEntries(ordRes.value);
+      }
+      if (hasAuth && bkRes.status === "fulfilled" && bkRes.value) {
+        setBookings(bkRes.value);
+      }
+      if (gwRes.status === "fulfilled" && gwRes.value) {
+        setPaymentGateways((prev) => ({
+          ...prev,
+          codEnabled: gwRes.value.codEnabled ?? prev.codEnabled,
+          codNote: gwRes.value.codNote ?? prev.codNote,
+          vnpayEnabled: gwRes.value.vnpayEnabled ?? prev.vnpayEnabled,
+          vnpayTmnCode: gwRes.value.vnpayTmnCode || prev.vnpayTmnCode,
+          vnpayEnvironment:
+            gwRes.value.vnpayEnvironment || prev.vnpayEnvironment,
+          vnpayHashSecret: gwRes.value.vnpayHashSecret || prev.vnpayHashSecret,
+          momoEnabled: gwRes.value.momoEnabled ?? prev.momoEnabled,
+          momoPartnerCode: gwRes.value.momoPartnerCode || prev.momoPartnerCode,
+          momoEnvironment: gwRes.value.momoEnvironment || prev.momoEnvironment,
+          momoAccessKey: gwRes.value.momoAccessKey || prev.momoAccessKey,
+          momoSecretKey: gwRes.value.momoSecretKey || prev.momoSecretKey,
+        }));
+      }
+    },
+    [isLoggedIn],
+  );
 
   // Đón kết quả redirect từ cổng VNPay / MoMo Web (nếu có query ?payment=success|failed&orderCode=...)
   useEffect(() => {
@@ -624,30 +1121,171 @@ export function App() {
           ? undefined
           : "Giao dịch trên cổng thanh toán chưa hoàn tất hoặc bị hủy",
     });
-    setCartItems([]);
-    setCurrentPage(
-      paymentOutcome === "success" ? "checkout-success" : "checkout-fail",
-    );
+    const outcomePage: PageId =
+      paymentOutcome === "success" ? "checkout-success" : "checkout-fail";
+    if (paymentOutcome === "success") {
+      cartItemsRef.current = [];
+      setCartItems([]);
+      if (getStoredAuthToken()) {
+        void petsFriendApi.clearCart().catch(() => {});
+      }
+    }
+    historySyncModeRef.current = "replace";
+    setCurrentPage(outcomePage);
     window.history.replaceState(
       null,
       "",
-      window.location.pathname + window.location.hash,
+      buildRouteUrl(outcomePage, {
+        category: "all",
+        petScope: "all",
+        productId: CATALOG_PRODUCTS[0].id,
+        searchQuery: "",
+      }),
     );
   }, []);
 
   useEffect(() => {
-    void syncBackendData();
-  }, [syncBackendData]);
+    void syncBackendData(isLoggedIn);
+  }, [syncBackendData, isLoggedIn]);
 
-  // Đồng bộ sổ địa chỉ và lịch sử đơn mua riêng khi người dùng đã đăng nhập
+  // Preload Google GIS SDK khi có cấu hình .env để tránh bị chặn popup khi bấm
   useEffect(() => {
-    if (!isLoggedIn || !currentUserId) return;
+    if (GOOGLE_CLIENT_ID) {
+      void loadExternalScript(
+        "https://accounts.google.com/gsi/client",
+        "google-gsi-sdk",
+      ).catch(() => {});
+    }
+  }, []);
+
+  // Tự động đồng bộ đơn hàng & lịch hẹn mỗi 15s khi đang ở trang Quản trị
+  useEffect(() => {
+    if (
+      currentPage !== "admin" ||
+      !isLoggedIn ||
+      (authRole !== "admin" && authRole !== "staff") ||
+      !getStoredAuthToken()
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void Promise.allSettled([
+        petsFriendApi.getOrders(),
+        petsFriendApi.getBookings(),
+      ]).then(([ordRes, bkRes]) => {
+        if (ordRes.status === "fulfilled") {
+          setLookupEntries(ordRes.value);
+        }
+        if (bkRes.status === "fulfilled") {
+          setBookings(bkRes.value);
+        }
+      });
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [currentPage, isLoggedIn, authRole]);
+
+  // Xử lý xác nhận đơn hàng qua Gmail (/xac-nhan-don-hang)
+  useEffect(() => {
+    if (currentPage !== "confirm-order") return;
+    const { orderCode, token, confirmed, error } = confirmOrderQuery;
+    const cleanCode = orderCode.replace(/^#/, "").trim();
+
+    if (confirmed === "1") {
+      setConfirmOrderState({
+        status: "success",
+        orderCode: cleanCode,
+        message: "Xác nhận đặt hàng thành công",
+        order: null,
+      });
+      if (isLoggedIn && currentUserId && getStoredAuthToken()) {
+        void petsFriendApi
+          .getOrders({ userId: currentUserId })
+          .then(setOrders)
+          .catch(() => {});
+      }
+      return;
+    }
+
+    if (error || confirmed === "0") {
+      setConfirmOrderState({
+        status: "error",
+        orderCode: cleanCode,
+        message:
+          error || "Liên kết xác nhận đơn hàng không hợp lệ hoặc đã hết hạn.",
+        order: null,
+      });
+      return;
+    }
+
+    if (!cleanCode || !token) {
+      setConfirmOrderState({
+        status: "error",
+        orderCode: cleanCode,
+        message: "Liên kết xác nhận đơn hàng thiếu mã đơn hoặc mã xác thực.",
+        order: null,
+      });
+      return;
+    }
+
+    const attemptKey = `${cleanCode}:${token}`;
+    if (confirmAttemptedKeyRef.current === attemptKey) return;
+    confirmAttemptedKeyRef.current = attemptKey;
+
+    setConfirmOrderState({
+      status: "loading",
+      orderCode: cleanCode,
+      message: "Đang xác nhận đơn hàng của bạn...",
+      order: null,
+    });
+
+    void petsFriendApi
+      .confirmOrderEmail({ orderCode: cleanCode, token })
+      .then((res) => {
+        setConfirmOrderState({
+          status: "success",
+          orderCode: res.order?.id || cleanCode,
+          message: res.message || "Xác nhận đặt hàng thành công",
+          order: res.order || null,
+        });
+        if (res.order) {
+          setOrders((prev) =>
+            prev.map((o) => (o.id === res.order.id ? res.order : o)),
+          );
+          setLookupEntries((prev) =>
+            prev.map((o) => (o.id === res.order.id ? res.order : o)),
+          );
+        }
+      })
+      .catch((err) => {
+        setConfirmOrderState({
+          status: "error",
+          orderCode: cleanCode,
+          message: getApiErrorMessage(
+            err,
+            "Liên kết xác nhận đơn hàng không hợp lệ hoặc đã hết hạn.",
+          ),
+          order: null,
+        });
+      });
+  }, [currentPage, confirmOrderQuery]);
+
+  // Đồng bộ sổ địa chỉ, lịch sử đơn mua và giỏ hàng khi người dùng đã đăng nhập
+  useEffect(() => {
+    if (!isLoggedIn || !currentUserId || !getStoredAuthToken()) return;
     let active = true;
+    const shouldFetchCart = cartHydratedForUserRef.current !== currentUserId;
+    const cachedCart = shouldFetchCart ? loadCachedUserCart(currentUserId) : [];
+    const dirtyLocal = shouldFetchCart && hasDirtyUserCart(currentUserId);
 
     const loadMemberData = async () => {
-      const [addrRes, myOrdRes] = await Promise.allSettled([
+      const [addrRes, myOrdRes, cartRes] = await Promise.allSettled([
         petsFriendApi.getAddresses(currentUserId),
         petsFriendApi.getOrders({ userId: currentUserId }),
+        shouldFetchCart
+          ? dirtyLocal
+            ? petsFriendApi.saveCart(cachedCart)
+            : petsFriendApi.getCart()
+          : Promise.resolve(null),
       ]);
 
       if (!active) return;
@@ -658,6 +1296,17 @@ export function App() {
       }
       if (myOrdRes.status === "fulfilled") {
         setOrders(myOrdRes.value);
+      }
+      if (
+        shouldFetchCart &&
+        cartRes.status === "fulfilled" &&
+        Array.isArray(cartRes.value) &&
+        cartHydratedForUserRef.current !== currentUserId
+      ) {
+        cartHydratedForUserRef.current = currentUserId;
+        cartItemsRef.current = cartRes.value;
+        setCartItems(cartRes.value);
+        saveCachedUserCart(currentUserId, cartRes.value, false);
       }
     };
 
@@ -670,10 +1319,20 @@ export function App() {
   const navigateTo = (
     page: PageId,
     overrideRole?: "admin" | "staff" | "customer" | "guest",
+    options?: { skipScrollTop?: boolean },
   ) => {
     const activeRole = overrideRole ?? authRole;
+    const activeLoggedIn = overrideRole ? overrideRole !== "guest" : isLoggedIn;
+    const activeOriginUrl = buildRouteUrl(currentPage, {
+      category: selectedCategoryFilter,
+      petScope,
+      productId: selectedProductId,
+      searchQuery,
+    });
     if (page === "admin" && activeRole !== "admin" && activeRole !== "staff") {
+      savePendingIntent({ returnUrl: "/quan-tri", returnPage: "admin" });
       setReturnPage("admin");
+      historySyncModeRef.current = "push";
       setCurrentPage("login");
       triggerToast(
         "Vui lòng đăng nhập tài khoản quản trị hoặc nhân viên để tiếp tục.",
@@ -681,48 +1340,132 @@ export function App() {
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
+    if (page === "account" && !activeLoggedIn) {
+      savePendingIntent({ returnUrl: "/tai-khoan", returnPage: "account" });
+      setReturnPage("account");
+      historySyncModeRef.current = "push";
+      setCurrentPage("login");
+      triggerToast("Vui lòng đăng nhập để xem thông tin tài khoản.");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    if (
+      (page === "cart" ||
+        page === "checkout-success" ||
+        page === "checkout-fail") &&
+      !activeLoggedIn
+    ) {
+      const targetReturn = page === "cart" ? "cart" : "account";
+      savePendingIntent({
+        returnUrl: page === "cart" ? "/gio-hang" : "/tai-khoan",
+        returnPage: targetReturn,
+      });
+      setReturnPage(targetReturn);
+      historySyncModeRef.current = "push";
+      setCurrentPage("login");
+      triggerToast("Vui lòng đăng nhập để xem giỏ hàng và thanh toán.");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    if (page === "login" || page === "register") {
+      if (
+        currentPage !== "login" &&
+        currentPage !== "register" &&
+        currentPage !== "checkout-success" &&
+        currentPage !== "checkout-fail" &&
+        currentPage !== "confirm-order"
+      ) {
+        savePendingIntent({
+          returnUrl: activeOriginUrl,
+          returnPage: currentPage,
+        });
+        setReturnPage(currentPage);
+      }
+    } else if (resumingIntentRef.current) {
+      resumingIntentRef.current = false;
+    } else {
+      savePendingIntent(null);
+    }
     if (page === "cart") {
       setCheckoutError(null);
     }
+    historySyncModeRef.current = "push";
     setCurrentPage(page);
-    if (typeof window !== "undefined") {
-      if (page === "admin") {
-        if (window.location.hash !== "#/admin") {
-          window.history.replaceState(null, "", "#/admin");
-        }
-      } else if (
-        window.location.hash === "#/admin" ||
-        window.location.hash === "#/staff"
-      ) {
-        window.history.replaceState(
-          null,
-          "",
-          window.location.pathname + window.location.search,
-        );
-      }
+    if (!options?.skipScrollTop) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
     }
-    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   useEffect(() => {
-    const syncHash = () => {
-      const hash = window.location.hash.replace(/^#\/?/, "").toLowerCase();
-      if (hash === "admin" || hash === "staff") {
-        if (authRole === "admin" || authRole === "staff") {
-          setCurrentPage("admin");
-          if (hash === "staff") {
-            window.history.replaceState(null, "", "#/admin");
-          }
-        } else {
-          setReturnPage("admin");
-          setCurrentPage("login");
-          triggerToast("Vui lòng đăng nhập tài khoản để tiếp tục.");
-        }
+    if (typeof window === "undefined") return;
+    if (currentPage === "confirm-order") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("payment") && params.get("orderCode")) return;
+
+    const mode = historySyncModeRef.current;
+    historySyncModeRef.current = "replace";
+    if (mode === "none") return;
+
+    const targetUrl = buildRouteUrl(currentPage, {
+      category: selectedCategoryFilter,
+      petScope,
+      productId: selectedProductId,
+      searchQuery,
+    });
+    const currentHash = window.location.hash.toLowerCase();
+    const isLegacyRouteHash =
+      currentHash === "#/admin" || currentHash === "#/staff";
+    const currentUrl =
+      window.location.pathname +
+      window.location.search +
+      (isLegacyRouteHash ? window.location.hash : "");
+    if (targetUrl === currentUrl) return;
+
+    if (mode === "push") {
+      window.history.pushState(null, "", targetUrl);
+    } else {
+      window.history.replaceState(null, "", targetUrl);
+    }
+  }, [
+    currentPage,
+    selectedCategoryFilter,
+    petScope,
+    selectedProductId,
+    searchQuery,
+  ]);
+
+  useEffect(() => {
+    const syncFromLocation = () => {
+      const parsed = parseRouteFromLocation({
+        isAuthenticated: isLoggedIn,
+        canAccessAdmin: authRole === "admin" || authRole === "staff",
+      });
+      historySyncModeRef.current = parsed.redirected ? "replace" : "none";
+      if (parsed.redirected) {
+        setReturnPage(parsed.returnPage);
+      } else if (parsed.page !== "login" && parsed.page !== "register") {
+        savePendingIntent(null);
+      }
+      if (parsed.page === "confirm-order") {
+        setConfirmOrderQuery(readConfirmOrderParamsFromLocation());
+      }
+      setCurrentPage(parsed.page);
+      setSelectedCategoryFilter(parsed.category);
+      setPetScope(parsed.petScope);
+      setSearchQuery(parsed.searchQuery);
+      if (parsed.page === "product" && parsed.productId) {
+        setSelectedProductId(parsed.productId);
+        setActiveGalleryIdx(0);
+        setProductQuantity(1);
       }
     };
-    window.addEventListener("hashchange", syncHash);
-    return () => window.removeEventListener("hashchange", syncHash);
-  }, [authRole, triggerToast]);
+    window.addEventListener("popstate", syncFromLocation);
+    window.addEventListener("hashchange", syncFromLocation);
+    return () => {
+      window.removeEventListener("popstate", syncFromLocation);
+      window.removeEventListener("hashchange", syncFromLocation);
+    };
+  }, [isLoggedIn, authRole]);
 
   // ==================== ADMIN OPERATIONS (MYSQL) ====================
   const handleSaveAdminProduct = async (item: ProductItem, isNew: boolean) => {
@@ -892,6 +1635,7 @@ export function App() {
     setCurrentUserId(user.userId);
     setIsLoggedIn(true);
     setAuthRole(user.role);
+    setHasLocalPassword(user.hasLocalPassword ?? true);
     setUserName(user.fullName);
     setUserEmail(user.email);
     setUserPhone(user.phone || "");
@@ -900,6 +1644,199 @@ export function App() {
     setCheckoutName(user.fullName);
     setCheckoutPhone(user.phone || "");
     setCheckoutEmail(user.email);
+    setContactName(user.fullName);
+    setContactPhone(user.phone || "");
+  };
+
+  const buildCartItemFromProduct = (
+    item: ProductItem,
+    qty = 1,
+    sizeLabel?: string,
+  ): CartItem => {
+    const chosenSize = sizeLabel || item.sizes[0] || item.packSize;
+    return {
+      id: `cart-${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      productId: item.id,
+      name: `${item.name} (${chosenSize})`,
+      desc: `${item.brand} · ${chosenSize}`,
+      price: item.priceNum,
+      priceStr: item.price,
+      quantity: qty,
+      image: item.image,
+      category: CATEGORY_LABELS[item.category],
+    };
+  };
+
+  const mergeCartItemsList = (
+    base: CartItem[],
+    additions: CartItem[],
+  ): CartItem[] => {
+    const next = [...base];
+    for (const add of additions) {
+      const idx = next.findIndex(
+        (c) => c.productId === add.productId && c.name === add.name,
+      );
+      if (idx >= 0) {
+        next[idx] = {
+          ...next[idx],
+          quantity: next[idx].quantity + add.quantity,
+        };
+      } else {
+        next.unshift(add);
+      }
+    }
+    return next;
+  };
+
+  const commitCartChange = (
+    updater: (prev: CartItem[]) => CartItem[],
+    syncToServer = isLoggedIn && Boolean(currentUserId && getStoredAuthToken()),
+  ): CartItem[] => {
+    const nextItems = updater(cartItemsRef.current);
+    cartItemsRef.current = nextItems;
+    setCartItems(nextItems);
+    if (syncToServer && currentUserId) {
+      saveCachedUserCart(currentUserId, nextItems, true);
+      const seq = ++cartSyncSeqRef.current;
+      void petsFriendApi
+        .saveCart(nextItems)
+        .then((synced) => {
+          if (cartSyncSeqRef.current === seq) {
+            cartItemsRef.current = synced;
+            setCartItems(synced);
+            saveCachedUserCart(currentUserId, synced, false);
+          }
+        })
+        .catch(() => {
+          // keep local backup flagged dirty so F5 retries syncing cleanly
+        });
+    }
+    return nextItems;
+  };
+
+  const clearLocalAndServerCart = () => {
+    cartSyncSeqRef.current += 1;
+    cartItemsRef.current = [];
+    setCartItems([]);
+    saveCachedUserCart(currentUserId, [], false);
+    if (getStoredAuthToken()) {
+      void petsFriendApi.clearCart().catch(() => {});
+    }
+  };
+
+  const completeAuthRedirect = async (user: AuthUserDto, baseToast: string) => {
+    const intent = loadPendingIntent();
+    savePendingIntent(null);
+    cartHydratedForUserRef.current = user.userId;
+
+    if (user.role === "admin" || user.role === "staff") {
+      setPendingResumeAction(null);
+      resumingIntentRef.current = true;
+      triggerToast(
+        user.role === "admin"
+          ? `Đăng nhập thành công (${user.fullName} · Quản trị viên).`
+          : `Đăng nhập thành công (${user.fullName} · Nhân viên cửa hàng).`,
+      );
+      navigateTo("admin", user.role);
+      return;
+    }
+
+    const parsedIntentRoute =
+      intent?.returnUrl && intent.returnUrl.startsWith("/")
+        ? parseRouteFromPathSearchHash(intent.returnUrl, {
+            isAuthenticated: true,
+            canAccessAdmin: false,
+          })
+        : null;
+
+    const rawTarget =
+      parsedIntentRoute?.page ?? intent?.returnPage ?? returnPage;
+    let safeTarget: PageId =
+      rawTarget === "login" || rawTarget === "register" || rawTarget === "admin"
+        ? "home"
+        : rawTarget;
+
+    if (parsedIntentRoute) {
+      if (parsedIntentRoute.page === "search") {
+        setSelectedCategoryFilter(parsedIntentRoute.category);
+        setPetScope(parsedIntentRoute.petScope);
+        setSearchQuery(parsedIntentRoute.searchQuery);
+      } else if (
+        parsedIntentRoute.page === "product" &&
+        parsedIntentRoute.productId
+      ) {
+        setSelectedProductId(parsedIntentRoute.productId);
+      }
+    }
+
+    let toastToShow = baseToast;
+    if (
+      (intent?.action === "add-to-cart" || intent?.action === "buy-now") &&
+      intent.productId
+    ) {
+      const matchedProduct =
+        products.find((p) => p.id === intent.productId) ||
+        CATALOG_PRODUCTS.find((p) => p.id === intent.productId);
+      if (matchedProduct) {
+        const pendingCartItem = buildCartItemFromProduct(
+          matchedProduct,
+          Math.max(1, intent.qty || 1),
+          intent.size,
+        );
+        try {
+          const merged = await petsFriendApi.mergeCart([pendingCartItem]);
+          cartItemsRef.current = merged;
+          setCartItems(merged);
+          saveCachedUserCart(user.userId, merged, false);
+        } catch {
+          const merged = mergeCartItemsList(cartItemsRef.current, [
+            pendingCartItem,
+          ]);
+          cartItemsRef.current = merged;
+          setCartItems(merged);
+          saveCachedUserCart(user.userId, merged, true);
+        }
+        toastToShow = `${baseToast} Đã thêm "${matchedProduct.name}" vào giỏ hàng.`;
+      }
+      if (intent.action === "buy-now") {
+        safeTarget = "cart";
+      }
+    } else if (getStoredAuthToken()) {
+      try {
+        const serverCart = await petsFriendApi.getCart();
+        cartItemsRef.current = serverCart;
+        setCartItems(serverCart);
+        saveCachedUserCart(user.userId, serverCart, false);
+      } catch {
+        // ignore transient cart load error
+      }
+    }
+
+    if (intent?.action === "booking-spa") {
+      if (intent.packageId) setSelectedPackageId(intent.packageId);
+      if (intent.date) setBookingDate(intent.date);
+      if (intent.timeSlot) setBookingTime(intent.timeSlot);
+      if (intent.petType) setBookingPetType(intent.petType);
+      if (intent.note !== undefined) setPetNote(intent.note);
+      safeTarget = "service";
+      toastToShow = `${baseToast} Đã giữ nguyên gói dịch vụ Spa bạn chọn.`;
+    } else if (intent?.action === "contact") {
+      if (intent.topic) setContactTopic(intent.topic);
+      if (intent.message !== undefined) setContactMessage(intent.message);
+      safeTarget = "contact";
+      toastToShow = `${baseToast} Bạn có thể gửi lời nhắn liên hệ ngay.`;
+    } else if (intent?.action === "newsletter") {
+      const targetMail = intent.email || user.email;
+      toastToShow = `${baseToast} Đã đăng ký nhận bản tin cho ${targetMail}.`;
+    }
+
+    triggerToast(toastToShow);
+
+    const shouldFocusReview =
+      intent?.action === "focus-review" && safeTarget === "product";
+    setPendingResumeAction(shouldFocusReview ? "focus-review" : null);
+    resumingIntentRef.current = true;
+    navigateTo(safeTarget, "customer", { skipScrollTop: shouldFocusReview });
   };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
@@ -923,34 +1860,26 @@ export function App() {
         setShippingAddress(def.address);
       }
 
-      await syncBackendData();
-
-      if (res.user.role === "admin" || res.user.role === "staff") {
-        triggerToast(
-          res.user.role === "admin"
-            ? `Đăng nhập thành công (${res.user.fullName} · Quản trị viên).`
-            : `Đăng nhập thành công (${res.user.fullName} · Nhân viên cửa hàng).`,
-        );
-        navigateTo("admin", res.user.role);
-        return;
-      }
-
-      triggerToast(`Đăng nhập thành công. Xin chào ${res.user.fullName}.`);
-      navigateTo(
-        returnPage === "login" ||
-          returnPage === "register" ||
-          returnPage === "admin"
-          ? "home"
-          : returnPage,
-        "customer",
+      await syncBackendData(true);
+      await completeAuthRedirect(
+        res.user,
+        `Đăng nhập thành công. Xin chào ${res.user.fullName}.`,
       );
     } catch (err) {
-      setLoginError(
-        getApiErrorMessage(
-          err,
-          "Tên đăng nhập / email hoặc mật khẩu không chính xác.",
-        ),
-      );
+      const status = (err as { response?: { status?: number } })?.response
+        ?.status;
+      const rawMsg = getApiErrorMessage(err, "Email hoặc mật khẩu sai");
+      const lower = rawMsg.toLowerCase();
+      if (
+        status === 401 ||
+        lower.includes("không chính xác") ||
+        lower.includes("không đúng") ||
+        lower.includes("mật khẩu sai")
+      ) {
+        setLoginError("Email hoặc mật khẩu sai");
+      } else {
+        setLoginError(rawMsg);
+      }
     }
   };
 
@@ -977,17 +1906,148 @@ export function App() {
       saveAuthSession(res.user);
       setAddresses([]);
       setOrders([]);
-      triggerToast(`Tạo tài khoản thành công. Chào mừng ${res.user.fullName}!`);
-      navigateTo(
-        returnPage === "login" ||
-          returnPage === "register" ||
-          returnPage === "admin"
-          ? "home"
-          : returnPage,
-        "customer",
+      await syncBackendData(true);
+      await completeAuthRedirect(
+        res.user,
+        `Tạo tài khoản thành công. Chào mừng ${res.user.fullName}!`,
       );
     } catch (err) {
-      setRegError(getApiErrorMessage(err, "Không thể đăng ký tài khoản."));
+      const status = (err as { response?: { status?: number } })?.response
+        ?.status;
+      const rawMsg = getApiErrorMessage(err, "Không thể đăng ký tài khoản.");
+      const lower = rawMsg.toLowerCase();
+      const isPhoneOrUsername =
+        lower.includes("điện thoại") ||
+        lower.includes("phone") ||
+        lower.includes("tên đăng nhập") ||
+        lower.includes("username");
+      const isDupEmailMsg =
+        lower.includes("email") &&
+        (lower.includes("tồn tại") ||
+          lower.includes("đăng ký") ||
+          lower.includes("sử dụng") ||
+          lower.includes("exists") ||
+          lower.includes("already") ||
+          lower.includes("duplicate"));
+      if (isDupEmailMsg || (status === 409 && !isPhoneOrUsername)) {
+        setRegError("Email đã tồn tại");
+      } else {
+        setRegError(rawMsg);
+      }
+    }
+  };
+
+  const setAuthPageError = (msg: string | null) => {
+    if (currentPage === "register") {
+      setRegError(msg);
+    } else {
+      setLoginError(msg);
+    }
+  };
+
+  const finishGoogleAuth = async (tokens: {
+    idToken?: string;
+    accessToken?: string;
+  }) => {
+    setSocialLoading("google");
+    setAuthPageError(null);
+    try {
+      const res = await petsFriendApi.socialLogin({
+        provider: "google",
+        ...tokens,
+      });
+      saveAuthSession(res.user);
+      setAddresses(res.addresses || []);
+      const def =
+        (res.addresses || []).find((a) => a.isDefault) || res.addresses?.[0];
+      if (def) setShippingAddress(def.address);
+      if (Array.isArray(res.wishlist)) {
+        const nextLiked: Record<string, boolean> = {};
+        for (const pid of res.wishlist) nextLiked[pid] = true;
+        setLikedIds((prev) => ({ ...prev, ...nextLiked }));
+      }
+      await syncBackendData(true);
+      await completeAuthRedirect(
+        res.user,
+        `Đăng nhập Google thành công. Xin chào ${res.user.fullName}!`,
+      );
+    } catch (err) {
+      setAuthPageError(
+        getApiErrorMessage(err, "Không thể đăng nhập bằng Google."),
+      );
+    } finally {
+      setSocialLoading(null);
+    }
+  };
+
+  const handleGoogleLoginClick = async () => {
+    setAuthPageError(null);
+    if (!GOOGLE_CLIENT_ID) {
+      setAuthPageError(MISSING_OAUTH_CONFIG_MSG);
+      return;
+    }
+    try {
+      if (!window.google?.accounts?.oauth2) {
+        await loadExternalScript(
+          "https://accounts.google.com/gsi/client",
+          "google-gsi-sdk",
+        );
+      }
+      const oauth2 = window.google?.accounts?.oauth2;
+      if (!oauth2) {
+        setAuthPageError(
+          "Không thể khởi tạo Google Identity Services. Vui lòng thử lại.",
+        );
+        return;
+      }
+      setSocialLoading("google");
+      const tokenClient = oauth2.initTokenClient({
+        client_id: GOOGLE_CLIENT_ID,
+        scope: "openid email profile",
+        callback: (resp) => {
+          if (resp.access_token) {
+            void finishGoogleAuth({
+              accessToken: resp.access_token,
+            });
+          } else {
+            setSocialLoading(null);
+            setAuthPageError("Đăng nhập Google chưa được xác nhận.");
+          }
+        },
+        error_callback: () => {
+          setSocialLoading(null);
+          setAuthPageError("Bạn đã đóng cửa sổ đăng nhập Google.");
+        },
+      });
+      tokenClient.requestAccessToken({ prompt: "select_account" });
+    } catch (err) {
+      setSocialLoading(null);
+      setAuthPageError(
+        getApiErrorMessage(err, "Không thể kết nối tới Google OAuth."),
+      );
+    }
+  };
+
+  const handleChangePassword = async (payload: {
+    currentPassword?: string;
+    newPassword: string;
+  }) => {
+    try {
+      await petsFriendApi.changePassword(payload);
+      setHasLocalPassword(true);
+      if (typeof window !== "undefined") {
+        const raw = window.localStorage.getItem(AUTH_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as AuthUserDto;
+          window.localStorage.setItem(
+            AUTH_STORAGE_KEY,
+            JSON.stringify({ ...parsed, hasLocalPassword: true }),
+          );
+        }
+      }
+      triggerToast("Cập nhật mật khẩu tài khoản thành công.");
+    } catch (err) {
+      throw new Error(getApiErrorMessage(err, "Không thể cập nhật mật khẩu."));
     }
   };
 
@@ -1002,31 +2062,32 @@ export function App() {
         if (typeof window !== "undefined") {
           window.localStorage.removeItem(AUTH_STORAGE_KEY);
           setStoredAuthToken(null);
-          if (
-            window.location.hash === "#/admin" ||
-            window.location.hash === "#/staff"
-          ) {
-            window.history.replaceState(
-              null,
-              "",
-              window.location.pathname + window.location.search,
-            );
-          }
         }
+        savePendingIntent(null);
+        setPendingResumeAction(null);
+        setReturnPage("home");
+        clearCachedUserCart(currentUserId);
+        cartHydratedForUserRef.current = null;
+        cartItemsRef.current = [];
+        setCartItems([]);
         setCurrentUserId(null);
         setIsLoggedIn(false);
         setAuthRole("guest");
+        setHasLocalPassword(true);
         setLoginPassword("");
         setLoginError(null);
-        setCartItems([]);
         setOrders([]);
+        setLookupEntries([]);
+        setBookings([]);
+        setLikedIds({});
+        setLastOrder(null);
         setCheckoutName("");
         setCheckoutPhone("");
         setCheckoutEmail("");
-        setCheckoutAddress("");
         setDeliveryMethod("delivery");
         setCheckoutError(null);
         setBookingConfirmed(false);
+        historySyncModeRef.current = "push";
         setCurrentPage("home");
         triggerToast("Đã đăng xuất khỏi tài khoản.");
         window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1129,12 +2190,56 @@ export function App() {
     ? paymentMethod
     : activePaymentOptions[0].id;
 
-  const requireLoginFor = (targetPage: PageId, message: string) => {
+  const requireLoginFor = (
+    targetPage: PageId,
+    message: string,
+    extras?: Omit<PendingIntent, "returnUrl" | "returnPage">,
+  ) => {
+    const returnUrl = buildRouteUrl(targetPage, {
+      category: selectedCategoryFilter,
+      petScope,
+      productId: selectedProductId,
+      searchQuery,
+    });
+    savePendingIntent({
+      returnUrl,
+      returnPage: targetPage,
+      ...extras,
+    });
     setReturnPage(targetPage);
+    historySyncModeRef.current = "push";
     setCurrentPage("login");
     triggerToast(message);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
+
+  useEffect(() => {
+    if (
+      pendingResumeAction !== "focus-review" ||
+      currentPage !== "product" ||
+      !isLoggedIn
+    ) {
+      return;
+    }
+    let attempts = 0;
+    const timer = window.setInterval(() => {
+      attempts += 1;
+      const reviewInput = document.getElementById(
+        "product-review-comment",
+      ) as HTMLTextAreaElement | null;
+      if (reviewInput) {
+        const reviewSection = document.getElementById("product-reviews");
+        reviewSection?.scrollIntoView({ behavior: "smooth", block: "center" });
+        reviewInput.focus({ preventScroll: true });
+        window.clearInterval(timer);
+        setPendingResumeAction(null);
+      } else if (attempts >= 20) {
+        window.clearInterval(timer);
+        setPendingResumeAction(null);
+      }
+    }, 80);
+    return () => window.clearInterval(timer);
+  }, [pendingResumeAction, currentPage, isLoggedIn]);
 
   const handleSelectCategory = (cat: "all" | ProductCategory) => {
     setSelectedCategoryFilter(cat);
@@ -1167,6 +2272,7 @@ export function App() {
   };
 
   const resetCatalogFilters = () => {
+    historySyncModeRef.current = "push";
     setSearchQuery("");
     setSelectedCategoryFilter("all");
     setPetScope("all");
@@ -1184,6 +2290,13 @@ export function App() {
   };
 
   const toggleLike = (id: string) => {
+    if (!isLoggedIn) {
+      requireLoginFor(
+        currentPage,
+        "Vui lòng đăng nhập để lưu sản phẩm yêu thích.",
+      );
+      return;
+    }
     setLikedIds((prev) => {
       const next = !prev[id];
       triggerToast(
@@ -1202,6 +2315,75 @@ export function App() {
       CATALOG_PRODUCTS[0]
     );
   }, [products, selectedProductId]);
+
+  const activeProductSize = selectedProduct.sizes.includes(productSelectedSize)
+    ? productSelectedSize
+    : selectedProduct.sizes[0] || selectedProduct.packSize;
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    let title = "PetsFriend — Đồ dùng & Dịch vụ Chăm sóc Thú cưng Cao cấp";
+    switch (currentPage) {
+      case "search":
+        if (searchQuery.trim()) {
+          title = `Tìm kiếm "${searchQuery.trim()}" — PetsFriend`;
+        } else if (selectedCategoryFilter !== "all") {
+          title = `${CATEGORY_LABELS[selectedCategoryFilter]} — PetsFriend`;
+        } else if (petScope === "dog") {
+          title = "Đồ dùng cho Chó — PetsFriend";
+        } else if (petScope === "cat") {
+          title = "Đồ dùng cho Mèo — PetsFriend";
+        } else {
+          title = "Tất cả sản phẩm — PetsFriend";
+        }
+        break;
+      case "product":
+        title = `${selectedProduct.name} — PetsFriend`;
+        break;
+      case "promotions":
+        title = "Khuyến mãi — PetsFriend";
+        break;
+      case "service":
+        title = "Dịch vụ Spa & Chăm sóc — PetsFriend";
+        break;
+      case "contact":
+        title = "Liên hệ — PetsFriend";
+        break;
+      case "cart":
+        title = "Giỏ hàng — PetsFriend";
+        break;
+      case "login":
+        title = "Đăng nhập — PetsFriend";
+        break;
+      case "register":
+        title = "Đăng ký — PetsFriend";
+        break;
+      case "account":
+        title = "Tài khoản của tôi — PetsFriend";
+        break;
+      case "checkout-success":
+        title = "Đặt hàng thành công — PetsFriend";
+        break;
+      case "checkout-fail":
+        title = "Thanh toán chưa hoàn tất — PetsFriend";
+        break;
+      case "confirm-order":
+        title = "Xác nhận đặt hàng — PetsFriend";
+        break;
+      case "admin":
+        title = "Quản trị cửa hàng — PetsFriend";
+        break;
+      default:
+        break;
+    }
+    document.title = title;
+  }, [
+    currentPage,
+    selectedCategoryFilter,
+    petScope,
+    searchQuery,
+    selectedProduct.name,
+  ]);
 
   const productGallery = useMemo(() => {
     const raw = Array.isArray(selectedProduct.gallery)
@@ -1228,9 +2410,22 @@ export function App() {
 
   const addProductToCart = (item: ProductItem, qty = 1, sizeLabel?: string) => {
     const chosenSize = sizeLabel || item.sizes[0] || item.packSize;
-    const itemName = `${item.name} (${chosenSize})`;
+    if (!isLoggedIn) {
+      requireLoginFor(
+        currentPage,
+        "Vui lòng đăng nhập để thêm sản phẩm vào giỏ hàng.",
+        {
+          action: "add-to-cart",
+          productId: item.id,
+          qty,
+          size: chosenSize,
+        },
+      );
+      return false;
+    }
 
-    setCartItems((prev) => {
+    const itemName = `${item.name} (${chosenSize})`;
+    commitCartChange((prev) => {
       const existing = prev.find(
         (c) => c.productId === item.id && c.name === itemName,
       );
@@ -1239,18 +2434,7 @@ export function App() {
           c.id === existing.id ? { ...c, quantity: c.quantity + qty } : c,
         );
       }
-      const nextItem: CartItem = {
-        id: `cart-${item.id}-${Date.now()}`,
-        productId: item.id,
-        name: itemName,
-        desc: `${item.brand} · ${chosenSize}`,
-        price: item.priceNum,
-        priceStr: item.price,
-        quantity: qty,
-        image: item.image,
-        category: CATEGORY_LABELS[item.category],
-      };
-      return [nextItem, ...prev];
+      return [buildCartItemFromProduct(item, qty, chosenSize), ...prev];
     });
 
     triggerToast(`Đã thêm "${item.name}" vào giỏ hàng.`);
@@ -1258,7 +2442,7 @@ export function App() {
   };
 
   const updateCartQty = (id: string, delta: number) => {
-    setCartItems(
+    commitCartChange(
       (prev) =>
         prev
           .map((item) => {
@@ -1280,7 +2464,7 @@ export function App() {
       confirmLabel: "Xóa sản phẩm",
       tone: "danger",
       onConfirm: () => {
-        setCartItems((prev) => prev.filter((item) => item.id !== id));
+        commitCartChange((prev) => prev.filter((item) => item.id !== id));
         triggerToast("Đã xóa sản phẩm khỏi giỏ hàng.");
       },
     });
@@ -1317,51 +2501,21 @@ export function App() {
     }
   };
 
-  const openOrderLookupModal = () => {
-    setLookupError(null);
-    setLookupResult(null);
-    setLookupOpen(true);
-  };
-
-  const handleOrderLookupSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanPhone = lookupPhone.replace(/\D/g, "");
-    const cleanCode = lookupCode.trim().replace(/^#/, "").toUpperCase();
-    if (!cleanPhone || !cleanCode) {
-      setLookupError(
-        "Vui lòng nhập đầy đủ số điện thoại và mã đơn hàng để tra cứu.",
+  const handleCheckout = async () => {
+    if (!isLoggedIn || !currentUserId) {
+      requireLoginFor(
+        "cart",
+        "Vui lòng đăng nhập để tiến hành đặt hàng và thanh toán.",
       );
-      setLookupResult(null);
       return;
     }
 
-    try {
-      const matched = await petsFriendApi.lookupGuestOrder(
-        cleanPhone,
-        cleanCode,
-      );
-      setLookupError(null);
-      setLookupResult(matched);
-    } catch (err) {
-      setLookupError(
-        getApiErrorMessage(
-          err,
-          "Không tìm thấy đơn hàng khớp với Số điện thoại và Mã đơn hàng này.",
-        ),
-      );
-      setLookupResult(null);
-    }
-  };
-
-  const handleCheckout = async () => {
-    const activeName = checkoutName.trim();
+    const activeName = checkoutName.trim() || userName;
     const activePhone = checkoutPhone.trim();
-    const activeEmail = checkoutEmail.trim();
-    const activeAddress = (
-      isLoggedIn ? shippingAddress : checkoutAddress
-    ).trim();
+    const activeEmail = checkoutEmail.trim() || userEmail;
+    const activeAddress = shippingAddress.trim();
 
-    if (!isLoggedIn && !activeName) {
+    if (!activeName) {
       const msg =
         "Vui lòng nhập đầy đủ họ tên, số điện thoại, Gmail và địa chỉ nhận hàng để thanh toán.";
       setCheckoutError(msg);
@@ -1379,7 +2533,7 @@ export function App() {
       );
       return;
     }
-    if (!isLoggedIn && !activeEmail) {
+    if (!activeEmail) {
       const msg =
         "Vui lòng nhập địa chỉ Gmail để nhận thông tin xác nhận đơn hàng.";
       setCheckoutError(msg);
@@ -1396,7 +2550,7 @@ export function App() {
 
     setCheckoutError(null);
     const orderNum = `PH${Math.floor(100000 + Math.random() * 899999)}`;
-    const nowLabel = new Date().toLocaleDateString("vi-VN");
+    const nowLabel = formatIsoToVnDate(getLocalIsoToday());
     const selectedPaymentLabel =
       PAYMENT_OPTIONS.find((opt) => opt.id === effectivePaymentMethod)?.label ||
       "VNPay";
@@ -1404,22 +2558,24 @@ export function App() {
       deliveryMethod === "pickup"
         ? `Nhận tại cửa hàng: ${STORE_PICKUP_INFO.address}`
         : activeAddress;
-    const customerLabel = activeName || (isLoggedIn ? userName : "Quý khách");
+    const customerLabel = activeName;
 
     setIsSubmittingCheckout(true);
     try {
       const res = await petsFriendApi.createOrder({
         id: orderNum,
-        userId: isLoggedIn ? currentUserId : null,
-        isGuest: !isLoggedIn,
+        userId: currentUserId,
+        isGuest: false,
         customerName: customerLabel,
         customerPhone: activePhone,
-        customerEmail: activeEmail || (isLoggedIn ? userEmail : undefined),
+        customerEmail: activeEmail,
         deliveryMethod,
         shippingAddress: resolvedAddress,
         paymentMethod: effectivePaymentMethod,
         orderSource: "online",
         totalAmount: cartFinalTotal,
+        clientAppUrl:
+          typeof window !== "undefined" ? window.location.origin : undefined,
         items: cartItems.map((c) => ({
           productId: c.productId,
           name: c.name,
@@ -1440,17 +2596,15 @@ export function App() {
         total: createdOrder.totalAmount || cartFinalTotal,
         customerName: customerLabel,
         customerPhone: activePhone,
-        customerEmail: activeEmail || (isLoggedIn ? userEmail : ""),
+        customerEmail: activeEmail,
         shippingAddress: resolvedAddress,
         deliveryMethod,
         paymentMethod: selectedPaymentLabel,
         paymentMethodCode: effectivePaymentMethod,
-        isGuest: !isLoggedIn,
+        emailConfirmation: res.emailConfirmation,
       });
 
-      if (isLoggedIn) {
-        setOrders((prev) => [createdOrder, ...prev]);
-      }
+      setOrders((prev) => [createdOrder, ...prev]);
       setLookupEntries((prev) => [createdOrder, ...prev]);
 
       // Cập nhật lại tồn kho mới nhất từ MySQL
@@ -1479,7 +2633,7 @@ export function App() {
         return;
       }
 
-      setCartItems([]);
+      clearLocalAndServerCart();
       navigateTo("checkout-success");
     } catch (err) {
       const msg = getApiErrorMessage(err, "Không thể tạo đơn hàng lúc này.");
@@ -1496,6 +2650,7 @@ export function App() {
       requireLoginFor(
         "product",
         "Vui lòng đăng nhập để gửi đánh giá sản phẩm.",
+        { action: "focus-review" },
       );
       return;
     }
@@ -1551,8 +2706,27 @@ export function App() {
     );
   }, [spaPackages, selectedPackageId]);
 
+  const redirectGuestBookingAttempt = () => {
+    requireLoginFor(
+      "service",
+      "Vui lòng đăng nhập để đặt lịch chăm sóc thú cưng.",
+      {
+        action: "booking-spa",
+        packageId: selectedPackageId,
+        date: bookingDate,
+        timeSlot: bookingTime,
+        petType: bookingPetType,
+        note: petNote,
+      },
+    );
+  };
+
   const handleServiceBookingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isLoggedIn || !currentUserId) {
+      redirectGuestBookingAttempt();
+      return;
+    }
     if (!ownerPhone.trim()) {
       triggerToast(
         "Vui lòng nhập số điện thoại để PetsFriend liên hệ xác nhận lịch hẹn.",
@@ -1562,15 +2736,14 @@ export function App() {
 
     try {
       const res = await petsFriendApi.createBooking({
-        userId: isLoggedIn ? currentUserId : null,
+        userId: currentUserId,
         packageId: selectedSpaPackage.id,
         serviceName: selectedSpaPackage.name,
         petName: bookingPetType,
         date: bookingDate,
         timeSlot: bookingTime,
         price: selectedSpaPackage.price,
-        customerName:
-          ownerName.trim() || (isLoggedIn ? userName : "Khách PetsFriend"),
+        customerName: ownerName.trim() || userName,
         customerPhone: ownerPhone.trim(),
         note: petNote.trim() || undefined,
       });
@@ -1587,6 +2760,18 @@ export function App() {
 
   const handleContactSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isLoggedIn) {
+      requireLoginFor(
+        "contact",
+        "Vui lòng đăng nhập để gửi yêu cầu liên hệ tới PetsFriend.",
+        {
+          action: "contact",
+          topic: contactTopic,
+          message: contactMessage,
+        },
+      );
+      return;
+    }
     if (!contactName.trim() || !contactPhone.trim() || !contactMessage.trim()) {
       triggerToast("Vui lòng điền đầy đủ họ tên, số điện thoại và nội dung.");
       return;
@@ -1707,7 +2892,8 @@ export function App() {
     currentPage === "login" ||
     currentPage === "register" ||
     currentPage === "checkout-success" ||
-    currentPage === "checkout-fail";
+    currentPage === "checkout-fail" ||
+    currentPage === "confirm-order";
 
   const workspaceFallback = (
     <div className="min-h-screen flex items-center justify-center bg-[#f8faff] text-[#17324d] text-sm font-semibold">
@@ -1842,7 +3028,6 @@ export function App() {
                   authRole === "admin" || authRole === "staff" ? authRole : null
                 }
                 onLogout={handleLogout}
-                onOpenOrderLookup={openOrderLookupModal}
                 cartCount={totalCartCount}
                 cartTotal={cartFinalTotal.toLocaleString("vi-VN") + "₫"}
                 theme={theme}
@@ -2081,10 +3266,10 @@ export function App() {
                             onClick={() =>
                               handleSelectCategory(sup.filterCategory)
                             }
-                            className="group card-elevate text-left rounded-2xl bg-white border border-[#dfe6f0] hover:border-[#0667d0]/50 p-5 cursor-pointer transition-colors duration-300 flex flex-col justify-between press-tactile"
+                            className="group card-elevate text-left rounded-2xl bg-white border border-[#dfe6f0] hover:border-[#0667d0]/50 p-3 sm:p-5 cursor-pointer transition-colors duration-300 flex flex-col justify-between press-tactile"
                           >
                             <div className="w-full">
-                              <div className="h-48 w-full rounded-xl overflow-hidden mb-5 bg-white border border-[#eef2f7] p-3">
+                              <div className="h-32 sm:h-48 w-full rounded-xl overflow-hidden mb-3 sm:mb-5 bg-white border border-[#eef2f7] p-2 sm:p-3">
                                 <img
                                   src={sup.image}
                                   alt={sup.title}
@@ -2094,18 +3279,18 @@ export function App() {
                                   className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500"
                                 />
                               </div>
-                              <h3 className="text-[19px] font-bold text-[#17324d] group-hover:text-[#0667d0] transition-colors">
+                              <h3 className="text-[15px] sm:text-[19px] font-bold text-[#17324d] group-hover:text-[#0667d0] transition-colors">
                                 {sup.title}
                               </h3>
-                              <p className="text-[13px] text-[#52657a] mt-1.5 leading-relaxed">
+                              <p className="text-[12px] sm:text-[13px] text-[#52657a] mt-1 sm:mt-1.5 leading-relaxed">
                                 {sup.desc}
                               </p>
                             </div>
-                            <div className="w-full pt-4 mt-5 border-t border-[#dfe6f0] flex items-center justify-between gap-2">
-                              <span className="text-[13px] text-[#52657a] font-medium">
+                            <div className="w-full pt-3 sm:pt-4 mt-3 sm:mt-5 border-t border-[#dfe6f0] flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
+                              <span className="text-[12px] sm:text-[13px] text-[#52657a] font-medium">
                                 {sup.meta}
                               </span>
-                              <span className="text-[13px] font-bold text-[#0667d0] flex items-center gap-1 shrink-0">
+                              <span className="text-[12px] sm:text-[13px] font-bold text-[#0667d0] flex items-center gap-1 shrink-0">
                                 <span>Khám phá</span>
                                 <ArrowRight
                                   className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform"
@@ -2160,12 +3345,12 @@ export function App() {
                         {featuredProducts.map((item) => (
                           <div
                             key={item.id}
-                            className="group card-elevate rounded-2xl bg-white border border-[#dfe6f0] hover:border-[#0667d0]/40 p-4 flex flex-col justify-between transition-colors"
+                            className="group card-elevate rounded-2xl bg-white border border-[#dfe6f0] hover:border-[#0667d0]/40 p-2.5 sm:p-4 flex flex-col justify-between transition-colors"
                           >
                             <div>
-                              <div className="relative aspect-square w-full rounded-xl bg-white border border-[#eef2f7] overflow-hidden mb-3.5">
+                              <div className="relative aspect-square w-full rounded-xl bg-white border border-[#eef2f7] overflow-hidden mb-2.5 sm:mb-3.5">
                                 {item.discountBadge && (
-                                  <span className="pointer-events-none absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-[#c2410c] text-white text-[12px] font-bold z-10">
+                                  <span className="pointer-events-none absolute top-2 left-2 sm:top-2.5 sm:left-2.5 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full bg-[#c2410c] text-white text-[11px] sm:text-[12px] font-bold z-10">
                                     {item.discountBadge}
                                   </span>
                                 )}
@@ -2173,7 +3358,7 @@ export function App() {
                                   type="button"
                                   onClick={() => openProductDetail(item)}
                                   aria-label={`Xem chi tiết ${item.name}`}
-                                  className="w-full h-full block cursor-pointer p-2.5"
+                                  className="w-full h-full block cursor-pointer p-2 sm:p-2.5"
                                 >
                                   <img
                                     src={item.image}
@@ -2186,13 +3371,13 @@ export function App() {
                                 </button>
                               </div>
 
-                              <div className="flex items-center justify-between gap-2 mb-1">
-                                <span className="text-[12px] font-bold text-[#0667d0] uppercase tracking-wider">
+                              <div className="flex items-center justify-between gap-1.5 mb-1">
+                                <span className="text-[11px] sm:text-[12px] font-bold text-[#0667d0] uppercase tracking-wider truncate">
                                   {item.brand}
                                 </span>
-                                <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#52657a] tabular-nums">
+                                <span className="inline-flex items-center gap-1 text-[11px] sm:text-[12px] font-semibold text-[#52657a] tabular-nums shrink-0">
                                   <Star
-                                    className="w-3.5 h-3.5 fill-[#ffb547] text-[#ffb547]"
+                                    className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-[#ffb547] text-[#ffb547]"
                                     aria-hidden="true"
                                   />
                                   {item.rating.toFixed(1)} ({item.reviewCount})
@@ -2204,22 +3389,22 @@ export function App() {
                                 onClick={() => openProductDetail(item)}
                                 className="w-full text-left cursor-pointer"
                               >
-                                <h3 className="text-[15px] font-bold text-[#17324d] leading-snug line-clamp-2 hover:text-[#0667d0]">
+                                <h3 className="text-[13.5px] sm:text-[15px] font-bold text-[#17324d] leading-snug line-clamp-2 hover:text-[#0667d0]">
                                   {item.name}
                                 </h3>
                               </button>
-                              <div className="text-[13px] text-[#52657a] mt-1">
+                              <div className="text-[12px] sm:text-[13px] text-[#52657a] mt-1">
                                 {item.packSize}
                               </div>
                             </div>
 
-                            <div className="pt-3.5 mt-3.5 border-t border-[#dfe6f0] flex items-center justify-between gap-2">
-                              <div className="tabular-nums">
-                                <div className="text-[16px] font-extrabold text-[#17324d]">
+                            <div className="pt-3 mt-3 border-t border-[#dfe6f0] flex flex-col sm:flex-row sm:items-center items-stretch justify-between gap-2">
+                              <div className="tabular-nums flex items-baseline gap-1.5 sm:block">
+                                <div className="text-[15px] sm:text-[16px] font-extrabold text-[#17324d]">
                                   {item.price}
                                 </div>
                                 {item.originalPrice && (
-                                  <div className="text-[12px] text-[#52657a] line-through">
+                                  <div className="text-[11px] sm:text-[12px] text-[#52657a] line-through">
                                     {item.originalPrice}
                                   </div>
                                 )}
@@ -2228,10 +3413,10 @@ export function App() {
                               <button
                                 type="button"
                                 onClick={() => addProductToCart(item)}
-                                className="py-2 px-3.5 rounded-lg bg-[#0667d0] hover:bg-[#0558b5] text-white font-semibold text-[13px] flex items-center gap-1.5 cursor-pointer transition-colors press-tactile"
+                                className="w-full sm:w-auto py-2 px-2.5 sm:px-3.5 rounded-lg bg-[#0667d0] hover:bg-[#0558b5] text-white font-semibold text-[12px] sm:text-[13px] flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors press-tactile"
                               >
                                 <ShoppingBag
-                                  className="w-3.5 h-3.5"
+                                  className="w-3.5 h-3.5 shrink-0"
                                   aria-hidden="true"
                                 />
                                 <span>Thêm vào giỏ</span>
@@ -2276,12 +3461,12 @@ export function App() {
                           {flashSaleProducts.map((item) => (
                             <div
                               key={item.id}
-                              className="group card-elevate rounded-2xl bg-white border border-[#dfe6f0] hover:border-[#0667d0]/40 p-4 flex flex-col justify-between transition-colors"
+                              className="group card-elevate rounded-2xl bg-white border border-[#dfe6f0] hover:border-[#0667d0]/40 p-2.5 sm:p-4 flex flex-col justify-between transition-colors"
                             >
                               <div>
-                                <div className="relative aspect-square w-full rounded-xl bg-white border border-[#eef2f7] overflow-hidden mb-3">
+                                <div className="relative aspect-square w-full rounded-xl bg-white border border-[#eef2f7] overflow-hidden mb-2.5 sm:mb-3">
                                   {item.discountBadge && (
-                                    <span className="pointer-events-none absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-[#c2410c] text-white text-[12px] font-bold z-10">
+                                    <span className="pointer-events-none absolute top-2 left-2 sm:top-2.5 sm:left-2.5 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full bg-[#c2410c] text-white text-[11px] sm:text-[12px] font-bold z-10">
                                       {item.discountBadge}
                                     </span>
                                   )}
@@ -2289,20 +3474,22 @@ export function App() {
                                     type="button"
                                     onClick={() => openProductDetail(item)}
                                     aria-label={`Xem chi tiết ${item.name}`}
-                                    className="w-full h-full block cursor-pointer p-2.5"
+                                    className="w-full h-full block cursor-pointer p-2 sm:p-2.5"
                                   >
                                     <img
                                       src={item.image}
                                       alt={item.name}
                                       loading="lazy"
                                       decoding="async"
-                                      onError={(e) => handleProductImageError(e)}
+                                      onError={(e) =>
+                                        handleProductImageError(e)
+                                      }
                                       className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500"
                                     />
                                   </button>
                                 </div>
 
-                                <div className="text-[12px] font-bold text-[#0667d0] uppercase tracking-wider">
+                                <div className="text-[11px] sm:text-[12px] font-bold text-[#0667d0] uppercase tracking-wider truncate">
                                   {item.brand}
                                 </div>
                                 <button
@@ -2310,14 +3497,14 @@ export function App() {
                                   onClick={() => openProductDetail(item)}
                                   className="w-full text-left cursor-pointer"
                                 >
-                                  <h3 className="text-[14px] font-bold text-[#17324d] leading-snug line-clamp-2 mt-1 hover:text-[#0667d0]">
+                                  <h3 className="text-[13.5px] sm:text-[14px] font-bold text-[#17324d] leading-snug line-clamp-2 mt-1 hover:text-[#0667d0]">
                                     {item.name}
                                   </h3>
                                 </button>
-                                <div className="text-[13px] text-[#52657a] mt-1">
+                                <div className="text-[12px] sm:text-[13px] text-[#52657a] mt-1">
                                   {item.packSize}
                                 </div>
-                                <div className="inline-flex items-center gap-1 text-[12px] text-[#52657a] mt-1 tabular-nums">
+                                <div className="inline-flex items-center gap-1 text-[11px] sm:text-[12px] text-[#52657a] mt-1 tabular-nums">
                                   <Star
                                     className="w-3.5 h-3.5 fill-[#ffb547] text-[#ffb547]"
                                     aria-hidden="true"
@@ -2330,20 +3517,21 @@ export function App() {
                               </div>
 
                               <div className="pt-3 mt-3 border-t border-[#dfe6f0] space-y-2.5">
-                                <div className="flex items-baseline gap-2 tabular-nums">
-                                  <span className="text-[17px] font-extrabold text-[#c2410c]">
+                                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums">
+                                  <span className="text-[15px] sm:text-[17px] font-extrabold text-[#c2410c]">
                                     {item.price}
                                   </span>
                                   {item.originalPrice && (
-                                    <span className="text-[12px] text-[#52657a] line-through">
+                                    <span className="text-[11px] sm:text-[12px] text-[#52657a] line-through">
                                       {item.originalPrice}
                                     </span>
                                   )}
                                 </div>
 
                                 <button
+                                  type="button"
                                   onClick={() => addProductToCart(item)}
-                                  className="w-full py-2.5 px-4 rounded-lg bg-[#0667d0] hover:bg-[#0558b5] text-white font-semibold text-[13px] cursor-pointer transition-colors"
+                                  className="w-full py-2 sm:py-2.5 px-2.5 sm:px-4 rounded-lg bg-[#0667d0] hover:bg-[#0558b5] text-white font-semibold text-[12px] sm:text-[13px] flex items-center justify-center whitespace-nowrap cursor-pointer transition-colors"
                                 >
                                   Thêm vào giỏ
                                 </button>
@@ -2465,7 +3653,10 @@ export function App() {
                         <>
                           <button
                             type="button"
-                            onClick={() => setSelectedCategoryFilter("all")}
+                            onClick={() => {
+                              historySyncModeRef.current = "push";
+                              setSelectedCategoryFilter("all");
+                            }}
                             className={`cursor-pointer ${
                               selectedCategoryFilter === "all"
                                 ? "font-semibold text-[#0667d0]"
@@ -2536,6 +3727,7 @@ export function App() {
                             <button
                               type="button"
                               onClick={() => {
+                                historySyncModeRef.current = "push";
                                 setSelectedCategoryFilter("all");
                                 setSelectedSubTypes([]);
                               }}
@@ -2552,6 +3744,7 @@ export function App() {
                                 key={cat.id}
                                 type="button"
                                 onClick={() => {
+                                  historySyncModeRef.current = "push";
                                   setSelectedCategoryFilter(cat.id);
                                   setSelectedSubTypes([]);
                                 }}
@@ -2571,7 +3764,10 @@ export function App() {
                               </div>
                               <button
                                 type="button"
-                                onClick={() => setPetScope("all")}
+                                onClick={() => {
+                                  historySyncModeRef.current = "push";
+                                  setPetScope("all");
+                                }}
                                 className={`w-full text-left px-3 py-2 rounded-xl text-[13px] font-medium transition cursor-pointer ${
                                   petScope === "all"
                                     ? "bg-[#eff5ff] text-[#0667d0] font-semibold"
@@ -2584,7 +3780,10 @@ export function App() {
                                 <button
                                   key={aud.id}
                                   type="button"
-                                  onClick={() => setPetScope(aud.id)}
+                                  onClick={() => {
+                                    historySyncModeRef.current = "push";
+                                    setPetScope(aud.id);
+                                  }}
                                   className={`w-full text-left px-3 py-2 rounded-xl text-[13px] font-medium transition cursor-pointer ${
                                     petScope === aud.id
                                       ? "bg-[#eff5ff] text-[#0667d0] font-semibold"
@@ -2756,7 +3955,10 @@ export function App() {
                             {petScope !== "all" && (
                               <button
                                 type="button"
-                                onClick={() => setPetScope("all")}
+                                onClick={() => {
+                                  historySyncModeRef.current = "push";
+                                  setPetScope("all");
+                                }}
                                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#eff5ff] border border-[#b9d7ff] text-xs font-semibold text-[#0667d0] cursor-pointer"
                               >
                                 <span>
@@ -2815,7 +4017,7 @@ export function App() {
                             </button>
                           </div>
                         ) : (
-                          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
+                          <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-5">
                             {filteredSearchList.map((item, idx) => (
                               <TiltCard
                                 key={item.id}
@@ -2941,9 +4143,11 @@ export function App() {
                         userEmail={userEmail}
                         userPhone={userPhone}
                         userGender={userGender}
+                        hasLocalPassword={hasLocalPassword}
                         activeTab={accountTab}
                         onTabChange={setAccountTab}
                         onUpdateProfile={handleUpdateUserProfile}
+                        onChangePassword={handleChangePassword}
                         addresses={addresses}
                         onAddAddress={handleAddUserAddress}
                         onUpdateAddress={handleUpdateUserAddress}
@@ -3179,7 +4383,7 @@ export function App() {
                                 key={size}
                                 onClick={() => setProductSelectedSize(size)}
                                 className={`py-2.5 px-3 rounded-xl text-[13px] font-bold border transition cursor-pointer ${
-                                  productSelectedSize === size
+                                  activeProductSize === size
                                     ? "border-[#0667d0] bg-[#eff5ff] text-[#0667d0]"
                                     : "border-[#dfe6f0] bg-white text-[#52657a] hover:border-[#0667d0]"
                                 }`}
@@ -3219,7 +4423,7 @@ export function App() {
                                 addProductToCart(
                                   selectedProduct,
                                   productQuantity,
-                                  productSelectedSize,
+                                  activeProductSize,
                                 )
                               }
                               className="flex-1 py-3 px-4 rounded-xl bg-[#0667d0] hover:bg-[#0558b5] text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
@@ -3231,11 +4435,24 @@ export function App() {
 
                           <button
                             onClick={() => {
+                              if (!isLoggedIn) {
+                                requireLoginFor(
+                                  "cart",
+                                  "Vui lòng đăng nhập để mua sản phẩm.",
+                                  {
+                                    action: "buy-now",
+                                    productId: selectedProduct.id,
+                                    qty: productQuantity,
+                                    size: activeProductSize,
+                                  },
+                                );
+                                return;
+                              }
                               if (
                                 addProductToCart(
                                   selectedProduct,
                                   productQuantity,
-                                  productSelectedSize,
+                                  activeProductSize,
                                 )
                               ) {
                                 navigateTo("cart");
@@ -3342,6 +4559,7 @@ export function App() {
                               className="w-full h-10 px-3 rounded-xl border border-[#dfe6f0] bg-[#f8faff] text-[13px] text-[#17324d] focus:outline-none focus:border-[#0667d0]"
                             />
                             <textarea
+                              id="product-review-comment"
                               rows={3}
                               value={reviewComment}
                               onChange={(e) => setReviewComment(e.target.value)}
@@ -3370,6 +4588,7 @@ export function App() {
                                 requireLoginFor(
                                   "product",
                                   "Đăng nhập để gửi đánh giá sản phẩm.",
+                                  { action: "focus-review" },
                                 )
                               }
                               className="text-[13px] font-bold text-[#0667d0] hover:underline cursor-pointer"
@@ -3439,7 +4658,7 @@ export function App() {
                 )}
 
                 {/* ===================================================================
-                 * 4. CART & CHECKOUT PAGE (Guest & Member Checkout -> MySQL)
+                 * 4. CART & CHECKOUT PAGE (Member-Only Checkout -> MySQL)
                  * =================================================================== */}
                 {currentPage === "cart" && (
                   <motion.div
@@ -3484,21 +4703,6 @@ export function App() {
                             Giỏ hàng &amp; Thanh toán
                           </span>
                         </div>
-
-                        {!isLoggedIn && cartItems.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={openOrderLookupModal}
-                            className={`text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                              theme === "dark"
-                                ? "text-[#60a5fa] hover:text-blue-300"
-                                : "text-[#0667d0] hover:underline"
-                            }`}
-                          >
-                            <PackageSearch className="w-3.5 h-3.5" />
-                            <span>Tra cứu đơn đã đặt</span>
-                          </button>
-                        )}
                       </div>
 
                       {cartItems.length === 0 ? (
@@ -3544,20 +4748,6 @@ export function App() {
                             >
                               Khám phá sản phẩm
                             </button>
-                            {!isLoggedIn && (
-                              <button
-                                type="button"
-                                onClick={openOrderLookupModal}
-                                className={`py-3 px-5 rounded-xl border font-bold text-sm inline-flex items-center gap-2 cursor-pointer transition-colors ${
-                                  theme === "dark"
-                                    ? "border-white/10 bg-[#0B0F19] text-slate-200 hover:border-[#60a5fa] hover:text-[#60a5fa]"
-                                    : "border-[#dfe6f0] hover:border-[#0667d0] bg-white text-[#17324d] hover:text-[#0667d0]"
-                                }`}
-                              >
-                                <PackageSearch className="w-4 h-4" />
-                                <span>Tra cứu đơn hàng</span>
-                              </button>
-                            )}
                           </div>
                         </div>
                       ) : (
@@ -3621,7 +4811,7 @@ export function App() {
                                       confirmLabel: "Xóa giỏ hàng",
                                       tone: "danger",
                                       onConfirm: () => {
-                                        setCartItems([]);
+                                        clearLocalAndServerCart();
                                         setCheckoutNote("");
                                         triggerToast(
                                           "Đã xóa toàn bộ sản phẩm trong giỏ.",
@@ -3655,7 +4845,9 @@ export function App() {
                                     <img
                                       src={item.image}
                                       alt={item.name}
-                                      onError={(e) => handleProductImageError(e)}
+                                      onError={(e) =>
+                                        handleProductImageError(e)
+                                      }
                                       className={`w-20 h-20 rounded-xl object-cover shrink-0 border ${
                                         theme === "dark"
                                           ? "bg-[#0B0F19] border-white/10"
@@ -3935,22 +5127,9 @@ export function App() {
                                       : "text-[#52657a]"
                                   }`}
                                 >
-                                  {isLoggedIn
-                                    ? "Kiểm tra thông tin nhận hàng của hội viên"
-                                    : "Đặt nhanh không cần đăng nhập tài khoản"}
+                                  Kiểm tra thông tin nhận hàng của hội viên
                                 </p>
                               </div>
-                              {!isLoggedIn && (
-                                <span
-                                  className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border shrink-0 ${
-                                    theme === "dark"
-                                      ? "border-white/10 bg-[#0B0F19] text-slate-300"
-                                      : "border-[#dfe6f0] bg-[#f8faff] text-[#52657a]"
-                                  }`}
-                                >
-                                  Khách vãng lai
-                                </span>
-                              )}
                             </div>
 
                             {/* Recipient Contact Inputs with Explicit Labels */}
@@ -3965,9 +5144,7 @@ export function App() {
                                   }`}
                                 >
                                   Họ và tên người nhận{" "}
-                                  {!isLoggedIn && (
-                                    <span className="text-rose-500">*</span>
-                                  )}
+                                  <span className="text-rose-500">*</span>
                                 </label>
                                 <input
                                   id="checkout-recipient-name"
@@ -3979,9 +5156,7 @@ export function App() {
                                   }}
                                   placeholder="VD: Nguyễn Minh Anh"
                                   className={`w-full h-10 px-3.5 text-[13px] rounded-xl border focus:outline-none transition-colors ${
-                                    checkoutError &&
-                                    !checkoutName.trim() &&
-                                    !isLoggedIn
+                                    checkoutError && !checkoutName.trim()
                                       ? "border-rose-500"
                                       : theme === "dark"
                                         ? "bg-[#0B0F19] border-white/10 text-slate-100 placeholder:text-slate-500 focus:border-[#0667d0]"
@@ -4032,9 +5207,7 @@ export function App() {
                                     }`}
                                   >
                                     Email nhận thông báo{" "}
-                                    {!isLoggedIn && (
-                                      <span className="text-rose-500">*</span>
-                                    )}
+                                    <span className="text-rose-500">*</span>
                                   </label>
                                   <input
                                     id="checkout-recipient-email"
@@ -4046,9 +5219,7 @@ export function App() {
                                     }}
                                     placeholder="name@gmail.com"
                                     className={`w-full h-10 px-3.5 text-[13px] rounded-xl border focus:outline-none transition-colors ${
-                                      checkoutError &&
-                                      !checkoutEmail.trim() &&
-                                      !isLoggedIn
+                                      checkoutError && !checkoutEmail.trim()
                                         ? "border-rose-500"
                                         : theme === "dark"
                                           ? "bg-[#0B0F19] border-white/10 text-slate-100 placeholder:text-slate-500 focus:border-[#0667d0]"
@@ -4137,27 +5308,14 @@ export function App() {
                                   <textarea
                                     id="checkout-shipping-address"
                                     rows={2}
-                                    value={
-                                      isLoggedIn
-                                        ? shippingAddress
-                                        : checkoutAddress
-                                    }
+                                    value={shippingAddress}
                                     onChange={(e) => {
-                                      if (isLoggedIn) {
-                                        setShippingAddress(e.target.value);
-                                      } else {
-                                        setCheckoutAddress(e.target.value);
-                                      }
+                                      setShippingAddress(e.target.value);
                                       if (checkoutError) setCheckoutError(null);
                                     }}
                                     placeholder="Số nhà, tên đường, phường/xã, quận/huyện, tỉnh/thành phố"
                                     className={`w-full px-3.5 py-2.5 text-[13px] leading-relaxed rounded-xl border resize-none focus:outline-none transition-colors ${
-                                      checkoutError &&
-                                      !(
-                                        isLoggedIn
-                                          ? shippingAddress
-                                          : checkoutAddress
-                                      ).trim()
+                                      checkoutError && !shippingAddress.trim()
                                         ? "border-rose-500"
                                         : theme === "dark"
                                           ? "bg-[#0B0F19] border-white/10 text-slate-100 placeholder:text-slate-500 focus:border-[#0667d0]"
@@ -4526,11 +5684,30 @@ export function App() {
 
                         <form
                           onSubmit={handleServiceBookingSubmit}
+                          onFocusCapture={(e) => {
+                            if (!isLoggedIn) {
+                              e.preventDefault();
+                              redirectGuestBookingAttempt();
+                            }
+                          }}
+                          onClickCapture={(e) => {
+                            if (!isLoggedIn) {
+                              e.preventDefault();
+                              redirectGuestBookingAttempt();
+                            }
+                          }}
                           className="bg-white rounded-2xl border border-[#dfe6f0] p-6 lg:p-8 space-y-6"
                         >
-                          <h2 className="text-base font-bold text-[#17324d]">
-                            Thông tin đặt lịch hẹn
-                          </h2>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h2 className="text-base font-bold text-[#17324d]">
+                              Thông tin đặt lịch hẹn
+                            </h2>
+                            {!isLoggedIn && (
+                              <span className="text-[12px] font-semibold text-[#0667d0] bg-[#eff5ff] border border-[#c8ddf8] px-3 py-1 rounded-full">
+                                Cần đăng nhập để đặt lịch
+                              </span>
+                            )}
+                          </div>
 
                           <div className="space-y-2.5">
                             <label className="text-[13px] font-bold text-[#17324d] block">
@@ -4566,35 +5743,32 @@ export function App() {
                                 className="text-[13px] font-semibold text-[#52657a] flex items-center gap-1.5"
                               >
                                 <Calendar className="w-3.5 h-3.5 text-[#0667d0]" />
-                                <span>Ngày hẹn</span>
+                                <span>Ngày hẹn (Ngày/Tháng/Năm)</span>
                               </label>
-                              <input
+                              <VnDateInput
                                 id="booking-date-input"
-                                type="date"
                                 min={TODAY_ISO}
                                 value={bookingDate}
-                                onChange={(e) => setBookingDate(e.target.value)}
-                                onClick={(e) => e.currentTarget.showPicker?.()}
-                                aria-label="Chọn ngày hẹn lịch chăm sóc"
-                                className="w-full h-10 px-3 rounded-xl border border-[#dfe6f0] bg-[#f8faff] focus:border-[#0667d0] text-[13px] font-bold text-[#17324d] focus:outline-none cursor-pointer"
+                                onChange={setBookingDate}
+                                ariaLabel="Chọn ngày hẹn lịch chăm sóc theo ngày/tháng/năm"
                               />
                             </div>
 
                             <div className="space-y-1.5">
                               <label className="text-[13px] font-semibold text-[#52657a] flex items-center gap-1.5">
                                 <Clock className="w-3.5 h-3.5 text-[#0667d0]" />
-                                <span>Khung giờ</span>
+                                <span>Khung giờ (24h)</span>
                               </label>
                               <select
                                 value={bookingTime}
                                 onChange={(e) => setBookingTime(e.target.value)}
                                 className="w-full h-10 px-3 rounded-xl border border-[#dfe6f0] bg-[#f8faff] text-[13px] font-bold text-[#17324d] focus:outline-none"
                               >
-                                <option value="09:00 Sáng">09:00 Sáng</option>
-                                <option value="10:30 Sáng">10:30 Sáng</option>
-                                <option value="14:00 Chiều">14:00 Chiều</option>
-                                <option value="15:30 Chiều">15:30 Chiều</option>
-                                <option value="17:00 Chiều">17:00 Chiều</option>
+                                <option value="09:00">09:00</option>
+                                <option value="10:30">10:30</option>
+                                <option value="14:00">14:00</option>
+                                <option value="15:30">15:30</option>
+                                <option value="17:00">17:00</option>
                               </select>
                             </div>
                           </div>
@@ -4885,8 +6059,8 @@ export function App() {
                                 Gửi lời nhắn cho PetsFriend
                               </h2>
                               <p className="text-[13px] text-[#52657a] mt-1">
-                                Không cần đăng nhập — điền thông tin bên dưới để
-                                được tư vấn viên phản hồi trực tiếp.
+                                Điền thông tin bên dưới để được tư vấn viên
+                                PetsFriend phản hồi trực tiếp.
                               </p>
                             </div>
 
@@ -5026,10 +6200,6 @@ export function App() {
                             <h1 className="text-[22px] font-extrabold text-[#17324d]">
                               Đăng nhập tài khoản
                             </h1>
-                            <p className="text-[14px] text-[#52657a] mt-1">
-                              Nhập email, tên đăng nhập hoặc số điện thoại hội
-                              viên để tiếp tục.
-                            </p>
                           </div>
 
                           {loginError && (
@@ -5051,7 +6221,7 @@ export function App() {
                                   setLoginEmail(e.target.value);
                                   setLoginError(null);
                                 }}
-                                placeholder="VD:Nhập tài khoản"
+                                placeholder="Email hoặc số điện thoại"
                                 className="flex-1 bg-transparent text-[13px] font-medium text-[#17324d] focus:outline-none"
                               />
                             </div>
@@ -5120,10 +6290,6 @@ export function App() {
                             <h1 className="text-[22px] font-extrabold text-[#17324d]">
                               Đăng ký hội viên mới
                             </h1>
-                            <p className="text-[13px] text-[#52657a] mt-1">
-                              Tạo tài khoản để quản lý đơn hàng, lưu địa chỉ và
-                              theo dõi lịch hẹn chăm sóc thú cưng.
-                            </p>
                           </div>
 
                           {regError && (
@@ -5228,6 +6394,51 @@ export function App() {
                           </button>
                         </form>
                       )}
+
+                      <div className="relative my-5 flex items-center">
+                        <div className="flex-1 border-t border-[#dfe6f0]" />
+                        <span className="px-3 text-[12px] font-semibold text-[#52657a]">
+                          Hoặc tiếp tục với
+                        </span>
+                        <div className="flex-1 border-t border-[#dfe6f0]" />
+                      </div>
+
+                      <div>
+                        <button
+                          type="button"
+                          disabled={socialLoading !== null}
+                          onClick={() => void handleGoogleLoginClick()}
+                          className="w-full h-11 px-4 rounded-xl border border-[#dfe6f0] bg-white hover:bg-[#f8faff] text-[#17324d] text-[13px] font-bold flex items-center justify-center gap-2.5 cursor-pointer transition-colors disabled:opacity-60"
+                        >
+                          {socialLoading === "google" ? (
+                            <Loader2 className="w-4 h-4 animate-spin text-[#0667d0]" />
+                          ) : (
+                            <svg
+                              aria-hidden="true"
+                              className="w-4 h-4 shrink-0"
+                              viewBox="0 0 24 24"
+                            >
+                              <path
+                                fill="#4285F4"
+                                d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                              />
+                              <path
+                                fill="#34A853"
+                                d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+                              />
+                              <path
+                                fill="#FBBC05"
+                                d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+                              />
+                              <path
+                                fill="#EA4335"
+                                d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+                              />
+                            </svg>
+                          )}
+                          <span>Tiếp tục với Google</span>
+                        </button>
+                      </div>
                     </div>
 
                     <div className="w-full max-w-[780px] grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -5298,10 +6509,8 @@ export function App() {
                             Thanh toán thành công
                           </h1>
                           <p className="text-[14px] text-[#52657a]">
-                            Cảm ơn{" "}
-                            {lastOrder?.customerName ||
-                              (isLoggedIn ? userName : "Quý khách")}
-                            . Đơn hàng{" "}
+                            Cảm ơn {lastOrder?.customerName || userName}. Đơn
+                            hàng{" "}
                             <span className="font-bold text-[#0667d0]">
                               {lastOrder?.code || "#PH8899"}
                             </span>{" "}
@@ -5311,6 +6520,32 @@ export function App() {
                             </span>
                             .
                           </p>
+                          <div className="rounded-xl bg-[#eff5ff] border border-[#c8ddf8] px-4 py-3 text-left text-[13px] text-[#17324d] space-y-2">
+                            <div className="flex items-start gap-2.5">
+                              <Mail className="w-4 h-4 text-[#0667d0] shrink-0 mt-0.5" />
+                              <div>
+                                <div className="font-bold">
+                                  Xác nhận đơn hàng qua Gmail
+                                </div>
+                                <p className="text-[12.5px] text-[#52657a] mt-0.5">
+                                  Vui lòng kiểm tra hộp thư{" "}
+                                  <strong className="text-[#17324d]">
+                                    {lastOrder?.emailConfirmation
+                                      ?.recipientEmail ||
+                                      lastOrder?.customerEmail ||
+                                      userEmail}
+                                  </strong>{" "}
+                                  và bấm nút{" "}
+                                  <strong className="text-[#0667d0]">
+                                    &ldquo;Xác nhận đặt hàng&rdquo;
+                                  </strong>{" "}
+                                  để chuyển trạng thái đơn về{" "}
+                                  <strong>Đã xác nhận</strong> trên hệ thống
+                                  Quản trị.
+                                </p>
+                              </div>
+                            </div>
+                          </div>
                         </div>
                       ) : (
                         <div className="space-y-3">
@@ -5350,7 +6585,7 @@ export function App() {
                               <span className="font-semibold text-[#17324d]">
                                 Người nhận:{" "}
                               </span>
-                              {lastOrder.customerName || "Quý khách"}
+                              {lastOrder.customerName || userName}
                               {lastOrder.customerPhone
                                 ? ` · ${lastOrder.customerPhone}`
                                 : ""}
@@ -5460,7 +6695,7 @@ export function App() {
                                 lastOrder.code,
                                 lastOrder.paymentMethodCode as "vnpay" | "momo",
                                 lastOrder.customerPhone || "",
-                                lastOrder.customerName || "Quý khách",
+                                lastOrder.customerName || userName,
                               )
                             }
                             className="py-3 px-5 rounded-xl border border-[#0667d0] bg-[#eff5ff] hover:bg-[#dbeafe] text-[#0667d0] font-bold text-[14px] flex items-center justify-center gap-2 cursor-pointer transition-colors"
@@ -5468,27 +6703,148 @@ export function App() {
                             <QrCode className="w-4 h-4" />
                             <span>Mở lại mã QR thanh toán</span>
                           </button>
-                        ) : currentPage === "checkout-success" &&
-                          !isLoggedIn ? (
+                        ) : currentPage === "checkout-success" ? (
                           <button
                             type="button"
-                            onClick={openOrderLookupModal}
-                            className="py-3 px-5 rounded-xl border border-[#dfe6f0] hover:border-[#0667d0] text-[#17324d] hover:text-[#0667d0] font-bold text-[14px] flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                            onClick={() => {
+                              setAccountTab("orders");
+                              navigateTo("account");
+                            }}
+                            className="py-3 px-5 rounded-xl border border-[#dfe6f0] hover:border-[#0667d0] text-[#17324d] hover:text-[#0667d0] font-bold text-[14px] cursor-pointer transition-colors"
                           >
-                            <PackageSearch className="w-4 h-4" />
-                            <span>Tra cứu đơn hàng</span>
+                            Theo dõi đơn hàng
                           </button>
                         ) : (
                           <button
                             onClick={() => navigateTo("cart")}
                             className="py-3 px-5 rounded-xl border border-[#dfe6f0] hover:border-[#0667d0] text-[#17324d] font-bold text-[14px] cursor-pointer transition-colors"
                           >
-                            {currentPage === "checkout-fail"
-                              ? "Thử thanh toán lại"
-                              : "Xem giỏ hàng"}
+                            Thử thanh toán lại
                           </button>
                         )}
                       </div>
+                    </div>
+                  </motion.div>
+                )}
+
+                {/* ===================================================================
+                 * 8. EMAIL ORDER CONFIRMATION PAGE (/xac-nhan-don-hang)
+                 * =================================================================== */}
+                {currentPage === "confirm-order" && (
+                  <motion.div
+                    key="confirm-order"
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -10 }}
+                    transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+                    className="max-w-[1320px] mx-auto px-5 pt-10 pb-16"
+                  >
+                    <div className="max-w-[540px] mx-auto rounded-3xl bg-white border border-[#dfe6f0] shadow-[0_16px_40px_rgba(23,50,77,0.07)] p-7 sm:p-10 text-center space-y-5">
+                      {confirmOrderState.status === "loading" ||
+                      confirmOrderState.status === "idle" ? (
+                        <>
+                          <div className="w-16 h-16 rounded-2xl bg-[#eff5ff] text-[#0667d0] mx-auto flex items-center justify-center">
+                            <Loader2 className="w-8 h-8 animate-spin" />
+                          </div>
+                          <h1 className="text-[24px] font-extrabold text-[#17324d]">
+                            Đang xác nhận đơn hàng...
+                          </h1>
+                          <p className="text-[14px] text-[#52657a]">
+                            Vui lòng đợi trong giây lát để hệ thống ghi nhận xác
+                            nhận cho đơn{" "}
+                            <strong className="text-[#0667d0]">
+                              #{confirmOrderState.orderCode || "..."}
+                            </strong>
+                            .
+                          </p>
+                        </>
+                      ) : confirmOrderState.status === "success" ? (
+                        <>
+                          <div className="w-16 h-16 rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-200 mx-auto flex items-center justify-center">
+                            <CheckCircle2 className="w-8 h-8" />
+                          </div>
+                          <div className="space-y-2">
+                            <h1 className="text-[24px] sm:text-[26px] font-extrabold text-[#17324d]">
+                              Xác nhận đặt hàng thành công
+                            </h1>
+                            <p className="text-[14px] font-semibold text-[#0667d0]">
+                              Thông tin đã được truyền về trang Quản trị
+                            </p>
+                          </div>
+
+                          <div className="rounded-2xl bg-[#f8faff] border border-[#dfe6f0] p-4 text-left space-y-2 text-[13px]">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[#52657a]">
+                                Mã đơn hàng
+                              </span>
+                              <strong className="text-[#17324d] tabular-nums">
+                                #{confirmOrderState.orderCode}
+                              </strong>
+                            </div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[#52657a]">Trạng thái</span>
+                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#eff5ff] text-[#0667d0] border border-[#b9d7ff]">
+                                {ORDER_STATUS_META[
+                                  (confirmOrderState.order?.status ||
+                                    confirmOrderQuery.status ||
+                                    "confirmed") as OrderStatus
+                                ]?.label || "Đã xác nhận"}
+                              </span>
+                            </div>
+                            {confirmOrderState.order?.customerConfirmedAt && (
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[#52657a]">
+                                  Thời gian xác nhận
+                                </span>
+                                <span className="font-semibold text-[#17324d] tabular-nums">
+                                  {confirmOrderState.order.customerConfirmedAt}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAccountTab("orders");
+                                navigateTo("account");
+                              }}
+                              className="py-3 px-4 rounded-xl bg-[#0667d0] hover:bg-[#0558b5] text-white font-bold text-[13.5px] cursor-pointer transition-colors"
+                            >
+                              Xem đơn hàng của tôi
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => navigateTo("home")}
+                              className="py-3 px-4 rounded-xl border border-[#dfe6f0] hover:border-[#0667d0] text-[#17324d] font-bold text-[13.5px] cursor-pointer transition-colors"
+                            >
+                              Về trang chủ
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="w-16 h-16 rounded-2xl bg-rose-50 text-rose-700 border border-rose-200 mx-auto flex items-center justify-center">
+                            <AlertTriangle className="w-8 h-8" />
+                          </div>
+                          <h1 className="text-[24px] font-extrabold text-[#17324d]">
+                            Không thể xác nhận đơn hàng
+                          </h1>
+                          <p className="text-[14px] text-[#52657a]">
+                            {confirmOrderState.message}
+                          </p>
+                          <div className="pt-2">
+                            <button
+                              type="button"
+                              onClick={() => navigateTo("home")}
+                              className="py-3 px-6 rounded-xl bg-[#0667d0] hover:bg-[#0558b5] text-white font-bold text-[13.5px] cursor-pointer transition-colors"
+                            >
+                              Về trang chủ
+                            </button>
+                          </div>
+                        </>
+                      )}
                     </div>
                   </motion.div>
                 )}
@@ -5504,6 +6860,16 @@ export function App() {
                 onSelectCategory={handleSelectCategory}
                 isLoggedIn={isLoggedIn}
                 onQuickToast={triggerToast}
+                onRequestNewsletterRegister={(mail) => {
+                  if (mail && !regEmail.trim()) {
+                    setRegEmail(mail);
+                  }
+                  requireLoginFor(
+                    currentPage,
+                    "Đăng nhập hoặc đăng ký để hoàn tất nhận bản tin PetsFriend.",
+                    { action: "newsletter", email: mail },
+                  );
+                }}
               />
             )}
           </>
@@ -5514,265 +6880,6 @@ export function App() {
           dialog={confirmDialog}
           onClose={() => setConfirmDialog(null)}
         />
-
-        {/* Guest Order Lookup Modal (Queries MySQL /api/orders/lookup) */}
-        <AnimatePresence>
-          {lookupOpen && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.16 }}
-              className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="order-lookup-title"
-              onClick={() => setLookupOpen(false)}
-            >
-              <motion.div
-                ref={lookupModalRef}
-                tabIndex={-1}
-                initial={{ opacity: 0, scale: 0.96, y: 8 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.96, y: 8 }}
-                transition={{ type: "spring", bounce: 0, duration: 0.28 }}
-                className="w-full max-w-[520px] rounded-2xl bg-white border border-[#dfe6f0] shadow-[0_24px_60px_rgba(23,50,77,0.22)] p-6 space-y-5 max-h-[90vh] overflow-y-auto focus:outline-none"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-[#eff5ff] text-[#0667d0] flex items-center justify-center shrink-0">
-                      <PackageSearch className="w-5 h-5" aria-hidden="true" />
-                    </div>
-                    <div>
-                      <h3
-                        id="order-lookup-title"
-                        className="text-[17px] font-bold text-[#17324d]"
-                      >
-                        Tra cứu đơn hàng
-                      </h3>
-                      <p className="text-[13px] text-[#52657a] mt-0.5">
-                        Nhập số điện thoại và mã đơn hàng để kiểm tra trực tiếp
-                        từ hệ thống.
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setLookupOpen(false)}
-                    aria-label="Đóng tra cứu"
-                    className="p-1.5 rounded-lg text-[#52657a] hover:bg-[#f3f7ff] hover:text-[#17324d] cursor-pointer press-tactile"
-                  >
-                    <X className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                </div>
-
-                <form onSubmit={handleOrderLookupSubmit} className="space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label
-                        htmlFor="lookup-phone-input"
-                        className="block text-[12px] font-bold text-[#17324d] mb-1"
-                      >
-                        Số điện thoại *
-                      </label>
-                      <input
-                        id="lookup-phone-input"
-                        type="tel"
-                        value={lookupPhone}
-                        onChange={(e) => {
-                          setLookupPhone(e.target.value);
-                          if (lookupError) setLookupError(null);
-                        }}
-                        placeholder="VD: 0907 345 112"
-                        className="w-full h-10 px-3 rounded-xl bg-[#f8faff] border border-[#dfe6f0] focus:border-[#0667d0] text-[13px] text-[#17324d] focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label
-                        htmlFor="lookup-code-input"
-                        className="block text-[12px] font-bold text-[#17324d] mb-1"
-                      >
-                        Mã đơn hàng *
-                      </label>
-                      <input
-                        id="lookup-code-input"
-                        type="text"
-                        value={lookupCode}
-                        onChange={(e) => {
-                          setLookupCode(e.target.value);
-                          if (lookupError) setLookupError(null);
-                        }}
-                        placeholder="VD: PH261116"
-                        className="w-full h-10 px-3 rounded-xl bg-[#f8faff] border border-[#dfe6f0] focus:border-[#0667d0] text-[13px] text-[#17324d] focus:outline-none uppercase"
-                      />
-                    </div>
-                  </div>
-
-                  {lookupError && (
-                    <div
-                      role="alert"
-                      className="rounded-xl bg-[#fff2e9] border border-[#ffddc7] px-3.5 py-2.5 text-[12px] font-semibold text-[#9a3412]"
-                    >
-                      {lookupError}
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    {lastOrder?.customerPhone &&
-                    lastOrder.code &&
-                    !lastOrder.failReason ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setLookupPhone(lastOrder.customerPhone || "");
-                          setLookupCode(lastOrder.code.replace(/^#/, ""));
-                          setLookupError(null);
-                        }}
-                        className="text-[12px] font-semibold text-[#0667d0] hover:underline cursor-pointer"
-                      >
-                        Dùng đơn vừa đặt ({lastOrder.code})
-                      </button>
-                    ) : (
-                      <span className="text-[11px] text-[#52657a]">
-                        Mã mẫu DB: PH261116 · SĐT: 0907345112
-                      </span>
-                    )}
-                    <button
-                      type="submit"
-                      className="px-5 py-2.5 rounded-xl bg-[#0667d0] hover:bg-[#0558b5] text-white text-[13px] font-bold cursor-pointer transition-colors press-tactile"
-                    >
-                      Kiểm tra đơn hàng
-                    </button>
-                  </div>
-                </form>
-
-                {lookupResult && (
-                  <div className="rounded-2xl border border-[#dfe6f0] bg-[#f8faff] p-4 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#dfe6f0]">
-                      <div>
-                        <div className="text-[14px] font-extrabold text-[#17324d]">
-                          Đơn hàng #{lookupResult.id}
-                        </div>
-                        <div className="text-[12px] text-[#52657a]">
-                          {lookupResult.createdAt}
-                        </div>
-                      </div>
-                      <span
-                        className={`px-3 py-1 rounded-full text-[11px] font-bold ${
-                          ORDER_STATUS_META[lookupResult.status].cls
-                        }`}
-                      >
-                        {ORDER_STATUS_META[lookupResult.status].label}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[12px] text-[#52657a]">
-                      <div>
-                        <span className="font-semibold text-[#17324d]">
-                          Khách hàng:{" "}
-                        </span>
-                        {lookupResult.customerName} ·{" "}
-                        {lookupResult.customerPhone}
-                      </div>
-                      <div>
-                        <span className="font-semibold text-[#17324d]">
-                          Thanh toán:{" "}
-                        </span>
-                        {lookupResult.paymentMethod}
-                        {lookupResult.paymentStatusLabel
-                          ? ` (${lookupResult.paymentStatusLabel})`
-                          : ""}
-                      </div>
-                      <div className="sm:col-span-2">
-                        <span className="font-semibold text-[#17324d]">
-                          {lookupResult.deliveryMethod === "pickup"
-                            ? "Nhận tại cửa hàng: "
-                            : "Giao tận nơi: "}
-                        </span>
-                        {lookupResult.shippingAddress}
-                      </div>
-                    </div>
-
-                    <div className="space-y-2 pt-1">
-                      {lookupResult.items.map((item) => (
-                        <div
-                          key={item.id}
-                          className="flex items-center justify-between gap-3 text-[12px]"
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <img
-                              src={item.image}
-                              alt={item.name}
-                              loading="lazy"
-                              decoding="async"
-                              onError={(e) => handleProductImageError(e)}
-                              className="w-9 h-9 rounded-lg object-cover bg-white shrink-0"
-                            />
-                            <span className="font-semibold text-[#17324d] truncate">
-                              {item.quantity}x {item.name}
-                            </span>
-                          </div>
-                          <span className="font-bold text-[#17324d] tabular-nums shrink-0">
-                            {(item.price * item.quantity).toLocaleString(
-                              "vi-VN",
-                            )}
-                            ₫
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="pt-2.5 border-t border-[#dfe6f0] flex items-center justify-between text-[13px] tabular-nums">
-                      <span className="font-bold text-[#17324d]">
-                        Tổng thanh toán:
-                      </span>
-                      <span className="text-[16px] font-extrabold text-[#0667d0]">
-                        {lookupResult.totalAmount.toLocaleString("vi-VN")}₫
-                      </span>
-                    </div>
-
-                    {lookupResult.status !== "cancelled" &&
-                      (lookupResult.paymentStatus === "unpaid" ||
-                        lookupResult.paymentStatus === "failed") &&
-                      (lookupResult.paymentMethodCode === "vnpay" ||
-                        lookupResult.paymentMethodCode === "momo" ||
-                        lookupResult.paymentMethod
-                          .toLowerCase()
-                          .includes("vnpay") ||
-                        lookupResult.paymentMethod
-                          .toLowerCase()
-                          .includes("momo")) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const gw =
-                              lookupResult.paymentMethodCode === "momo" ||
-                              lookupResult.paymentMethod
-                                .toLowerCase()
-                                .includes("momo")
-                                ? "momo"
-                                : "vnpay";
-                            setLookupOpen(false);
-                            void handleOpenOrderQr(
-                              lookupResult.id,
-                              gw,
-                              lookupResult.customerPhone,
-                              lookupResult.customerName,
-                            );
-                          }}
-                          className="w-full py-2.5 px-4 rounded-xl bg-[#0667d0] hover:bg-[#0558b5] text-white text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                        >
-                          <QrCode className="w-4 h-4" />
-                          <span>Quét mã QR để thanh toán đơn này</span>
-                        </button>
-                      )}
-                  </div>
-                )}
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
 
         {/* Payment QR Modal (VNPay / MoMo) */}
         <PaymentQrModal
@@ -5808,7 +6915,7 @@ export function App() {
             setLastOrder((prev) =>
               prev ? { ...prev, failReason: undefined } : prev,
             );
-            setCartItems([]);
+            clearLocalAndServerCart();
             triggerToast("Đã xác nhận thanh toán QR thành công!");
             navigateTo("checkout-success");
           }}
@@ -5842,11 +6949,13 @@ export function App() {
             setLastOrder((prev) =>
               prev ? { ...prev, failReason: reason } : prev,
             );
+            cartItemsRef.current = [];
             setCartItems([]);
             navigateTo("checkout-fail");
           }}
           onClose={() => {
             setActiveQrSession(null);
+            cartItemsRef.current = [];
             setCartItems([]);
             setLastOrder((prev) =>
               prev

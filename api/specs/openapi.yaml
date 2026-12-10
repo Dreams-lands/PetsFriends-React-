@@ -305,8 +305,15 @@ components:
           example: true
         status:
           type: string
-          enum: [pending, shipping, completed, cancelled]
+          enum: [pending, confirmed, shipping, completed, cancelled]
           example: pending
+        customerConfirmed:
+          type: boolean
+          example: false
+        customerConfirmedAt:
+          type: string
+          nullable: true
+          example: null
         orderSource:
           type: string
           enum: [online, pos]
@@ -494,6 +501,35 @@ paths:
           description: Sai thong tin dang nhap
         "403":
           description: Tai khoan bi khoa hoac tam ngung
+
+  /auth/social:
+    post:
+      tags: [Auth & Users]
+      summary: Dang nhap hoac dang ky bang Google OAuth (xac minh token that)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider]
+              properties:
+                provider:
+                  type: string
+                  enum: [google]
+                idToken:
+                  type: string
+                accessToken:
+                  type: string
+      responses:
+        "200":
+          description: Dang nhap thanh cong
+        "400":
+          description: Thieu cau hinh OAuth hoac Google khong hop le
+        "401":
+          description: Token khong hop le
+        "403":
+          description: Tai khoan bi khoa
 
   /auth/register:
     post:
@@ -1907,30 +1943,74 @@ paths:
         "409":
           description: Ma don hang da ton tai
 
-  /orders/lookup:
+  /cart:
     get:
       tags: [Orders & POS]
-      summary: Tra cuu don hang khach vang lai theo SDT (chuan hoa) va Ma don hang
+      summary: Lay gio hang da luu cua thanh vien dang dang nhap
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Thanh cong
+        "401":
+          description: Chua dang nhap
+    put:
+      tags: [Orders & POS]
+      summary: Dong bo toan bo gio hang cua thanh vien vao CSDL
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Thanh cong
+        "401":
+          description: Chua dang nhap
+    delete:
+      tags: [Orders & POS]
+      summary: Xoa sach gio hang cua thanh vien dang dang nhap
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Thanh cong
+
+  /cart/merge:
+    post:
+      tags: [Orders & POS]
+      summary: Gop gio hang tam sau khi dang nhap vao gio hang da luu
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Thanh cong
+
+  /orders/confirm-email:
+    get:
+      tags: [Orders & POS]
+      summary: Xac nhan don hang tu nut bam trong Email va chuyen huong ve trang xac nhan
       parameters:
-        - in: query
-          name: phone
-          required: true
-          schema:
-            type: string
-            example: "0907345112"
         - in: query
           name: orderCode
           required: true
           schema:
             type: string
-            example: PH261116
+        - in: query
+          name: token
+          required: true
+          schema:
+            type: string
+      responses:
+        "302":
+          description: Chuyen huong ve frontend /xac-nhan-don-hang
+        "400":
+          description: Token khong hop le
+    post:
+      tags: [Orders & POS]
+      summary: Xac nhan don hang qua JSON API
       responses:
         "200":
-          description: Tim thay don hang
+          description: Da xac nhan don hang
         "400":
-          description: Thieu SDT hoac Ma don hang
-        "404":
-          description: Khong tim thay don hang khop thong tin
+          description: Token khong hop le
 
   /orders/{id}:
     get:
@@ -2006,7 +2086,7 @@ paths:
               properties:
                 status:
                   type: string
-                  enum: [pending, shipping, completed, cancelled]
+                  enum: [pending, confirmed, shipping, completed, cancelled]
                   example: completed
                 staffName:
                   type: string
@@ -2334,31 +2414,6 @@ paths:
           description: Ngay dat lich hoac SDT khong hop le
         "409":
           description: Ma lich hen da ton tai
-
-  /service-bookings/lookup:
-    get:
-      tags: [Spa & Contact]
-      summary: Tra cuu lich hen Spa khach vang lai theo SDT (chuan hoa) va Ma lich hen
-      parameters:
-        - in: query
-          name: phone
-          required: true
-          schema:
-            type: string
-            example: "0935678920"
-        - in: query
-          name: bookingCode
-          required: true
-          schema:
-            type: string
-            example: BK261116
-      responses:
-        "200":
-          description: Tim thay lich hen
-        "400":
-          description: Thieu SDT hoac Ma lich hen
-        "404":
-          description: Khong tim thay lich hen
 
   /service-bookings/{id}:
     get:

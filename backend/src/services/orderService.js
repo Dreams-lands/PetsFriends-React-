@@ -1,13 +1,17 @@
+const crypto = require('crypto');
 const { poolPromise } = require('../../../api/db');
 const {
+  DEFAULT_PRODUCT_IMAGE,
   mapOrderRow,
   mapProductRow,
   normalizePaymentMethodCode,
   normalizePhoneDigits,
+  normalizeProductImagePath,
 } = require('../utils/mappers');
 const { AppError } = require('../services/userService');
+const emailService = require('./emailService');
 
-const VALID_ORDER_STATUSES = ['pending', 'shipping', 'completed', 'cancelled'];
+const VALID_ORDER_STATUSES = ['pending', 'confirmed', 'shipping', 'completed', 'cancelled'];
 
 function cleanPhone(raw) {
   if (typeof normalizePhoneDigits === 'function') {
@@ -159,7 +163,7 @@ async function attachItemsToOrders(pool, orderRows) {
   );
 }
 
-async function listOrders(filters = {}) {
+async function listOrders(filters = {}, requester = null) {
   const {
     userId,
     status,
@@ -176,7 +180,17 @@ async function listOrders(filters = {}) {
   let query = 'SELECT * FROM Orders WHERE 1=1';
   const params = [];
 
-  if (userId !== undefined && userId !== null && String(userId).trim() !== '') {
+  const isStaffOrAdmin = Boolean(
+    requester && ['admin', 'staff'].includes(requester.role)
+  );
+  if (requester && !isStaffOrAdmin) {
+    const authUserId = Number(requester.userId);
+    if (!Number.isInteger(authUserId) || authUserId <= 0) {
+      throw new AppError('Phiên đăng nhập không hợp lệ.', 401);
+    }
+    query += ' AND UserId = ?';
+    params.push(authUserId);
+  } else if (userId !== undefined && userId !== null && String(userId).trim() !== '') {
     const parsedUserId = Number(userId);
     if (!Number.isInteger(parsedUserId) || parsedUserId <= 0) {
       throw new AppError('Mã người dùng (userId) không hợp lệ.', 400);
@@ -273,44 +287,7 @@ async function listOrders(filters = {}) {
   return attachItemsToOrders(pool, orderRows);
 }
 
-async function lookupGuestOrder({ phone, orderCode, code } = {}) {
-  const cleanPhoneVal = cleanPhone(phone);
-  const cleanCodeVal = String(orderCode || code || '')
-    .trim()
-    .replace(/^#/, '')
-    .toUpperCase();
-
-  if (!cleanPhoneVal || !cleanCodeVal) {
-    throw new AppError(
-      'Vui lòng nhập đầy đủ số điện thoại và mã đơn hàng để tra cứu.',
-      400
-    );
-  }
-
-  const pool = await poolPromise;
-  const [orderRows] = await pool.query(
-    `
-      SELECT *
-      FROM Orders
-      WHERE UPPER(OrderCode) = ?
-        AND ${sqlNormalizedPhone('CustomerPhone')} = ?
-      LIMIT 1
-    `,
-    [cleanCodeVal, cleanPhoneVal]
-  );
-
-  if (orderRows.length === 0) {
-    throw new AppError(
-      'Không tìm thấy đơn hàng khớp với Số điện thoại và Mã đơn hàng này.',
-      404
-    );
-  }
-
-  const [mapped] = await attachItemsToOrders(pool, orderRows);
-  return mapped;
-}
-
-async function getOrderById(idOrCode) {
+async function getOrderById(idOrCode, requester = null) {
   const idParam = String(idOrCode || '')
     .trim()
     .replace(/^#/, '');
@@ -336,16 +313,33 @@ async function getOrderById(idOrCode) {
     throw new AppError('Không tìm thấy đơn hàng.', 404);
   }
 
+  const row = orderRows[0];
+  if (requester && !['admin', 'staff'].includes(requester.role)) {
+    if (row.UserId === null || row.UserId === undefined || Number(row.UserId) !== Number(requester.userId)) {
+      throw new AppError('Bạn không có quyền xem đơn hàng này.', 403);
+    }
+  }
+
   const [mapped] = await attachItemsToOrders(pool, orderRows);
   return mapped;
 }
 
-async function getOrderItemsByOrderId(idOrCode) {
-  const order = await getOrderById(idOrCode);
+async function getOrderItemsByOrderId(idOrCode, requester = null) {
+  const order = await getOrderById(idOrCode, requester);
   return order.items;
 }
 
-async function createOrder(body = {}) {
+async function createOrder(body = {}, requester = null) {
+  if (!requester || !requester.userId) {
+    throw new AppError('Vui lòng đăng nhập để đặt hàng.', 401);
+  }
+
+  const orderSource = body.orderSource === 'pos' ? 'pos' : 'online';
+  const isStaffOrAdmin = ['admin', 'staff'].includes(requester.role);
+  if (orderSource === 'pos' && !isStaffOrAdmin) {
+    throw new AppError('Chỉ nhân viên hoặc quản trị viên mới có quyền tạo đơn POS.', 403);
+  }
+
   const items = Array.isArray(body.items) ? body.items : [];
   if (items.length === 0) {
     throw new AppError('Giỏ hàng trống, không thể tạo đơn hàng.', 400);
@@ -377,20 +371,20 @@ async function createOrder(body = {}) {
   }
 
   const customerName =
-    String(body.customerName || 'Khách vãng lai').trim() || 'Khách vãng lai';
-  const customerEmail = body.customerEmail
+    String(body.customerName || 'Khách PetsFriend').trim() || 'Khách PetsFriend';
+  let customerEmail = body.customerEmail
     ? String(body.customerEmail).trim()
     : null;
   const paymentCode = normalizePaymentMethodCode(body.paymentMethod);
-  const orderSource = body.orderSource === 'pos' ? 'pos' : 'online';
   const requestedStatus = String(body.status || body.orderStatus || '').trim();
-  const initialStatus = ['pending', 'shipping', 'completed'].includes(
-    requestedStatus
-  )
-    ? requestedStatus
-    : orderSource === 'pos'
-      ? 'completed'
-      : 'pending';
+  const initialStatus =
+    orderSource === 'pos'
+      ? ['pending', 'confirmed', 'shipping', 'completed'].includes(requestedStatus)
+        ? requestedStatus
+        : 'completed'
+      : isStaffOrAdmin && ['pending', 'confirmed', 'shipping', 'completed'].includes(requestedStatus)
+        ? requestedStatus
+        : 'pending';
   const staffName = body.staffName ? String(body.staffName).trim() : null;
 
   const requestedCode = String(body.id || body.orderCode || '')
@@ -431,38 +425,44 @@ async function createOrder(body = {}) {
   // POS tại quầy: thu tiền ngay -> đã thanh toán. Online: chờ thu tiền (COD) hoặc chờ cổng VNPay/MoMo.
   const initialPaymentStatus = orderSource === 'pos' ? 'paid' : 'unpaid';
   let resolvedUserId = null;
-  if (
-    body.userId !== undefined &&
-    body.userId !== null &&
-    String(body.userId).trim() !== ''
-  ) {
-    const candidateUid = Number(body.userId);
-    if (Number.isInteger(candidateUid) && candidateUid > 0) {
-      const [userCheck] = await pool.query(
-        'SELECT UserId FROM Users WHERE UserId = ? LIMIT 1',
-        [candidateUid]
-      );
-      if (userCheck.length > 0) {
-        resolvedUserId = userCheck[0].UserId;
+  let isGuestBit = 0;
+
+  if (orderSource === 'online') {
+    const authUid = Number(requester.userId);
+    const [userCheck] = await pool.query(
+      'SELECT UserId, Email FROM Users WHERE UserId = ? LIMIT 1',
+      [authUid]
+    );
+    if (userCheck.length === 0) {
+      throw new AppError('Không tìm thấy tài khoản đặt hàng.', 401);
+    }
+    resolvedUserId = userCheck[0].UserId;
+    isGuestBit = 0;
+    if (!customerEmail && userCheck[0].Email) {
+      customerEmail = String(userCheck[0].Email).trim();
+    }
+  } else {
+    if (
+      body.userId !== undefined &&
+      body.userId !== null &&
+      String(body.userId).trim() !== ''
+    ) {
+      const candidateUid = Number(body.userId);
+      if (Number.isInteger(candidateUid) && candidateUid > 0) {
+        const [userCheck] = await pool.query(
+          'SELECT UserId FROM Users WHERE UserId = ? LIMIT 1',
+          [candidateUid]
+        );
+        if (userCheck.length > 0) {
+          resolvedUserId = userCheck[0].UserId;
+        }
       }
     }
-  } else if (!body.userId && body.isGuest === false) {
-    const [memberRows] = await pool.query(
-      `
-        SELECT UserId
-        FROM Users
-        WHERE ${sqlNormalizedPhone('Phone')} = ?
-        ORDER BY CASE WHEN Role = 'customer' THEN 0 ELSE 1 END, UserId DESC
-        LIMIT 1
-      `,
-      [normalizedPhone]
-    );
-    if (memberRows.length > 0) {
-      resolvedUserId = memberRows[0].UserId;
-    }
+    isGuestBit = resolvedUserId ? 0 : 1;
   }
 
-  const isGuestBit = resolvedUserId ? 0 : body.isGuest === false ? 0 : 1;
+  const confirmToken =
+    orderSource === 'online' ? crypto.randomBytes(24).toString('hex') : null;
 
   const conn = await pool.getConnection();
   try {
@@ -568,12 +568,12 @@ async function createOrder(body = {}) {
         const prodName = String(
           item.productName || item.name || prodRow.Name || 'Sản phẩm PetsFriend'
         ).trim();
-        const prodImage = String(
+        const prodImage = normalizeProductImagePath(
           item.productImage ||
             item.image ||
             prodRow.PrimaryImage ||
-            '/images/prod-ceramic-bowl.jpg'
-        ).trim();
+            DEFAULT_PRODUCT_IMAGE
+        );
         const variantLabel = String(
           item.variantLabel || item.variant || item.desc || 'Tiêu chuẩn'
         ).trim();
@@ -595,9 +595,9 @@ async function createOrder(body = {}) {
         const prodName = String(
           item.productName || item.name || 'Sản phẩm PetsFriend'
         ).trim();
-        const prodImage = String(
-          item.productImage || item.image || '/images/prod-ceramic-bowl.jpg'
-        ).trim();
+        const prodImage = normalizeProductImagePath(
+          item.productImage || item.image || DEFAULT_PRODUCT_IMAGE
+        );
         const variantLabel = String(
           item.variantLabel || item.variant || item.desc || 'Tiêu chuẩn'
         ).trim();
@@ -625,12 +625,12 @@ async function createOrder(body = {}) {
         INSERT INTO Orders (
           OrderCode, UserId, IsGuest, CustomerName, CustomerPhone, CustomerEmail,
           DeliveryMethod, ShippingAddress, PaymentMethod, OrderStatus, OrderSource,
-          TotalAmount, StaffName, PaymentStatus, PaidAt
+          TotalAmount, StaffName, ConfirmToken, PaymentStatus, PaidAt
         )
         VALUES (
           ?, ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?,
-          ?, ?, ?,
+          ?, ?, ?, ?,
           CASE WHEN ? = 'paid' THEN UTC_TIMESTAMP() ELSE NULL END
         )
       `,
@@ -648,6 +648,7 @@ async function createOrder(body = {}) {
         orderSource,
         totalAmount,
         staffName ? staffName.slice(0, 120) : null,
+        confirmToken,
         initialPaymentStatus,
         initialPaymentStatus,
       ]
@@ -720,12 +721,22 @@ async function createOrder(body = {}) {
 
     await conn.commit();
 
+    const mappedOrder = mapOrderRow(createdOrderRow, insertedItems);
     const needsOnlinePayment =
       orderSource === 'online' && (paymentCode === 'vnpay' || paymentCode === 'momo');
 
+    let emailConfirmation;
+    if (orderSource === 'online' && confirmToken) {
+      emailConfirmation = await emailService.sendOrderConfirmationEmail({
+        order: mappedOrder,
+        confirmToken,
+        clientAppUrl: body.clientAppUrl,
+      });
+    }
+
     return {
       message: 'Tạo đơn hàng thành công!',
-      order: mapOrderRow(createdOrderRow, insertedItems),
+      order: mappedOrder,
       payment: {
         required: needsOnlinePayment,
         method: paymentCode,
@@ -734,6 +745,7 @@ async function createOrder(body = {}) {
           ? `POST /api/payments/${paymentCode}/create`
           : null,
       },
+      ...(emailConfirmation ? { emailConfirmation } : {}),
     };
   } catch (err) {
     await conn.rollback().catch(() => {});
@@ -863,7 +875,11 @@ async function updateOrderStatus(idOrCode, payload = {}) {
   }
 }
 
-async function cancelOrder(idOrCode, { requester = null, phone = '' } = {}) {
+async function cancelOrder(idOrCode, { requester = null } = {}) {
+  if (!requester || !requester.userId) {
+    throw new AppError('Vui lòng đăng nhập để hủy đơn hàng.', 401);
+  }
+
   const idParam = String(idOrCode || '')
     .trim()
     .replace(/^#/, '');
@@ -918,9 +934,9 @@ async function cancelOrder(idOrCode, { requester = null, phone = '' } = {}) {
     );
 
     if (!isStaffOrAdmin) {
-      if (order.OrderStatus !== 'pending') {
+      if (!['pending', 'confirmed'].includes(order.OrderStatus)) {
         throw new AppError(
-          'Chỉ có thể hủy đơn hàng đang ở trạng thái chờ xác nhận.',
+          'Chỉ có thể hủy đơn hàng đang chờ xác nhận hoặc chưa giao.',
           400
         );
       }
@@ -931,13 +947,8 @@ async function cancelOrder(idOrCode, { requester = null, phone = '' } = {}) {
           order.UserId != null &&
           Number(order.UserId) === Number(requester.userId)
       );
-      const providedPhone = cleanPhone(phone);
-      const orderPhone = cleanPhone(order.CustomerPhone);
-      const isOwnerByPhone = Boolean(
-        providedPhone && orderPhone && providedPhone === orderPhone
-      );
 
-      if (!isOwnerByUser && !isOwnerByPhone) {
+      if (!isOwnerByUser) {
         throw new AppError('Bạn không có quyền hủy đơn hàng này.', 403);
       }
     }
@@ -1070,6 +1081,97 @@ async function listOrderItems({ orderId } = {}) {
   return rows;
 }
 
+function tokensEqual(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  if (bufA.length === 0 || bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+async function confirmOrderEmail({ orderCode, token } = {}) {
+  const code = String(orderCode || '')
+    .trim()
+    .replace(/^#/, '')
+    .toUpperCase();
+  const cleanToken = String(token || '').trim();
+
+  if (!code || !cleanToken) {
+    throw new AppError('Thiếu mã đơn hàng hoặc mã xác thực.', 400);
+  }
+
+  const pool = await poolPromise;
+  const conn = await pool.getConnection();
+
+  try {
+    await conn.beginTransaction();
+
+    const [rows] = await conn.query(
+      `
+        SELECT *
+        FROM Orders
+        WHERE UPPER(OrderCode) = ?
+        LIMIT 1
+        FOR UPDATE
+      `,
+      [code]
+    );
+
+    if (rows.length === 0) {
+      throw new AppError('Không tìm thấy đơn hàng.', 404);
+    }
+
+    const order = rows[0];
+    if (!order.ConfirmToken || !tokensEqual(order.ConfirmToken, cleanToken)) {
+      throw new AppError('Liên kết xác nhận đơn hàng không hợp lệ hoặc đã hết hạn.', 400);
+    }
+
+    if (order.OrderStatus === 'cancelled') {
+      throw new AppError('Đơn hàng này đã bị hủy, không thể xác nhận.', 400);
+    }
+
+    const alreadyConfirmed = order.OrderStatus !== 'pending';
+    if (order.OrderStatus === 'pending') {
+      await conn.query(
+        `
+          UPDATE Orders
+          SET OrderStatus = 'confirmed',
+              CustomerConfirmedAt = COALESCE(CustomerConfirmedAt, UTC_TIMESTAMP())
+          WHERE OrderId = ?
+        `,
+        [order.OrderId]
+      );
+    } else if (!order.CustomerConfirmedAt) {
+      await conn.query(
+        'UPDATE Orders SET CustomerConfirmedAt = UTC_TIMESTAMP() WHERE OrderId = ?',
+        [order.OrderId]
+      );
+    }
+
+    const [[updatedRows], [itemRows]] = await Promise.all([
+      conn.query('SELECT * FROM Orders WHERE OrderId = ?', [order.OrderId]),
+      conn.query('SELECT * FROM OrderItems WHERE OrderId = ? ORDER BY OrderItemId ASC', [
+        order.OrderId,
+      ]),
+    ]);
+
+    await conn.commit();
+
+    return {
+      success: true,
+      alreadyConfirmed,
+      message: alreadyConfirmed
+        ? 'Đơn hàng đã được xác nhận trước đó.'
+        : 'Xác nhận đặt hàng thành công! Thông tin đã được truyền về trang Quản trị.',
+      order: mapOrderRow(updatedRows[0], itemRows),
+    };
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
 async function getAnalyticsOverview() {
   const pool = await poolPromise;
 
@@ -1083,7 +1185,7 @@ async function getAnalyticsOverview() {
     pool.query(`
       SELECT
         COUNT(*) AS totalOrders,
-        IFNULL(SUM(CASE WHEN OrderStatus = 'pending' THEN 1 ELSE 0 END), 0) AS pendingOrders,
+        IFNULL(SUM(CASE WHEN OrderStatus IN ('pending', 'confirmed') THEN 1 ELSE 0 END), 0) AS pendingOrders,
         IFNULL(SUM(CASE WHEN OrderStatus = 'completed' THEN 1 ELSE 0 END), 0) AS completedOrders,
         IFNULL(SUM(CASE WHEN OrderStatus <> 'cancelled' AND PaymentMethod IN ('vnpay', 'momo') THEN TotalAmount ELSE 0 END), 0) AS transferRevenue,
         IFNULL(SUM(CASE WHEN OrderStatus <> 'cancelled' AND PaymentMethod = 'cod' THEN TotalAmount ELSE 0 END), 0) AS cashRevenue,
@@ -1159,8 +1261,8 @@ async function getAnalyticsOverview() {
     productId: r.productId || null,
     name: r.productName,
     productName: r.productName,
-    image: r.productImage,
-    productImage: r.productImage,
+    image: normalizeProductImagePath(r.productImage),
+    productImage: normalizeProductImagePath(r.productImage),
     soldQuantity: Number(r.soldQuantity || 0),
     revenue: Number(r.totalRevenue || 0),
   }));
@@ -1196,15 +1298,16 @@ async function getAnalyticsDaily(params = {}) {
     );
   }
 
-  const lo = params.startTime ? String(params.startTime).trim() : '00:00';
-  const hi = params.endTime ? String(params.endTime).trim() : '23:59';
+  const rawLo = params.startTime ? String(params.startTime).trim() : '00:00';
+  const rawHi = params.endTime ? String(params.endTime).trim() : '23:59';
 
-  if (!isValidHhMm(lo) || !isValidHhMm(hi)) {
+  if (!isValidHhMm(rawLo) || !isValidHhMm(rawHi)) {
     throw new AppError(
       'Khung giờ (startTime / endTime) không hợp lệ. Vui lòng dùng HH:mm.',
       400
     );
   }
+  const [lo, hi] = rawLo <= rawHi ? [rawLo, rawHi] : [rawHi, rawLo];
 
   const pool = await poolPromise;
   const [[orderRows], [spaRows]] = await Promise.all([
@@ -1453,10 +1556,10 @@ module.exports = {
   attachItemsToOrders,
   syncPaymentOnStatusChange,
   listOrders,
-  lookupGuestOrder,
   getOrderById,
   getOrderItemsByOrderId,
   createOrder,
+  confirmOrderEmail,
   updateOrderStatus,
   cancelOrder,
   deleteOrder,

@@ -39,7 +39,10 @@ function apiBaseUrl() {
   return (
     process.env.API_PUBLIC_URL ||
     `http://localhost:${process.env.PORT || 5000}`
-  ).replace(/\/+$/, '');
+  )
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/api$/i, '');
 }
 
 function maskSecret(value) {
@@ -411,25 +414,21 @@ async function loadOrderRow(connOrPool, orderCode, lock = false) {
   return rows[0];
 }
 
-function assertOrderAccess(order, { requester = null, phone = '' } = {}) {
+function assertOrderAccess(order, { requester = null } = {}) {
+  if (!requester || requester.userId == null) {
+    throw new AppError('Vui lòng đăng nhập để thao tác thanh toán.', 401);
+  }
   const isStaffOrAdmin = Boolean(
-    requester && (requester.role === 'admin' || requester.role === 'staff')
+    requester.role === 'admin' || requester.role === 'staff'
   );
   if (isStaffOrAdmin) return;
 
   const isOwnerByUser = Boolean(
-    requester &&
-      requester.userId != null &&
-      order.UserId != null &&
-      Number(requester.userId) === Number(order.UserId)
+    order.UserId != null && Number(requester.userId) === Number(order.UserId)
   );
-  const provided = cleanPhone(phone);
-  const isOwnerByPhone = Boolean(
-    provided && provided === cleanPhone(order.CustomerPhone)
-  );
-  if (!isOwnerByUser && !isOwnerByPhone) {
+  if (!isOwnerByUser) {
     throw new AppError(
-      'Bạn không có quyền thao tác thanh toán trên đơn hàng này (cần đăng nhập đúng tài khoản hoặc cung cấp đúng SĐT đặt hàng).',
+      'Bạn không có quyền thao tác thanh toán trên đơn hàng này.',
       403
     );
   }
@@ -1217,7 +1216,7 @@ async function expireUnpaidOnlineOrders({ minutes = 30, actorName = null } = {})
       SELECT OrderCode
       FROM Orders
       WHERE OrderSource = 'online'
-        AND OrderStatus = 'pending'
+        AND OrderStatus IN ('pending', 'confirmed')
         AND PaymentMethod IN ('vnpay', 'momo')
         AND PaymentStatus IN ('unpaid', 'failed')
         AND CreatedAt < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? MINUTE)
@@ -1282,6 +1281,47 @@ async function getTransactionByRef(txnRef) {
     orderCode: row.OrderCode,
     customerPhone: row.CustomerPhone,
     orderPaymentStatus: row.OrderPaymentStatus,
+  };
+}
+
+async function qrScanCompleteByRef(txnRef, outcome = 'success') {
+  const tx = await getTransactionByRef(txnRef);
+  const pool = await poolPromise;
+  const order = await loadOrderRow(pool, tx.orderCode);
+
+  const gateway = String(tx.gateway || '').toLowerCase();
+  if (!['vnpay', 'momo'].includes(gateway)) {
+    throw new AppError('Giao dịch không hỗ trợ xác nhận QR trực tuyến.', 400);
+  }
+
+  assertOrderPayable(order, gateway);
+
+  const byGateway = await loadGatewayRows(pool);
+  const gwRow = byGateway[gateway] || {};
+  const environment = gwRow.Environment || 'sandbox';
+  if (environment !== 'sandbox') {
+    throw new AppError('Chỉ hỗ trợ xác nhận giả lập quét mã QR khi cổng đang ở môi trường Sandbox.', 403);
+  }
+
+  const normalizedOutcome = String(outcome || 'success').toLowerCase();
+  const isSuccess = normalizedOutcome !== 'failed' && normalizedOutcome !== 'cancelled';
+
+  const finalized = await finalizeGatewayTransaction(pool, {
+    txnRef: tx.txnRef,
+    gateway,
+    paidAmount: Number(order.TotalAmount),
+    isSuccess,
+    responseCode: isSuccess ? '00' : '24',
+    bankCode: gateway === 'vnpay' ? 'VNPAYQR' : 'MOMOQR',
+    gatewayTransNo: isSuccess ? `SBX${Date.now().toString().slice(-8)}` : null,
+    rawData: { sandboxSimulated: true, qrScan: true, gateway, outcome: normalizedOutcome },
+    failureMessage: 'Khách hàng đã hủy giao dịch thanh toán QR.',
+  });
+
+  return {
+    ...finalized,
+    gateway,
+    txnRef: tx.txnRef,
   };
 }
 
@@ -1382,5 +1422,6 @@ module.exports = {
   getPaymentSummary,
   expireUnpaidOnlineOrders,
   getTransactionByRef,
+  qrScanCompleteByRef,
   sandboxCompletePayment,
 };

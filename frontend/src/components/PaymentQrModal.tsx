@@ -55,7 +55,7 @@ export const PaymentQrModal: React.FC<PaymentQrModalProps> = ({
 
   const isMomo = session?.gateway === 'momo';
   const brandColor = isMomo ? '#a50064' : '#005baa';
-  const accentTextColor = isDark ? (isMomo ? '#f472b6' : '#60a5fa') : brandColor;
+  const accentTextColor = isDark ? (isMomo ? '#f472b6' : '#4c9aff') : brandColor;
   const gatewayLabel = isMomo ? 'Ví điện tử MoMo' : 'VNPay QR';
   const badgeLabel = isMomo ? 'MoMo' : 'VNPAY';
 
@@ -157,14 +157,14 @@ export const PaymentQrModal: React.FC<PaymentQrModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
       <div
         ref={modalRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="payment-qr-modal-title"
         className={`w-full max-w-[720px] rounded-2xl border shadow-2xl overflow-hidden my-auto ${
-          isDark ? 'bg-[#111827] border-white/10' : 'bg-white border-[#dfe6f0]'
+          isDark ? 'bg-[#141417] border-white/10' : 'bg-white border-[#dfe6f0]'
         }`}
       >
         {/* Top Branded Header */}
@@ -251,7 +251,7 @@ export const PaymentQrModal: React.FC<PaymentQrModalProps> = ({
             <div className="mt-3.5 w-full text-center space-y-1">
               <div
                 className={`flex items-center justify-center gap-1.5 whitespace-nowrap text-[12px] font-bold ${
-                  isDark ? 'text-slate-100' : 'text-[#17324d]'
+                  isDark ? 'text-[#f4f4f6]' : 'text-[#17324d]'
                 }`}
               >
                 <Smartphone
@@ -264,7 +264,7 @@ export const PaymentQrModal: React.FC<PaymentQrModalProps> = ({
                     : 'Mở App Ngân hàng / VNPay → Quét QR'}
                 </span>
               </div>
-              <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-[#52657a]'}`}>
+              <p className={`text-[11px] ${isDark ? 'text-[#a1a1aa]' : 'text-[#52657a]'}`}>
                 Hệ thống tự động cập nhật ngay sau khi nhận thanh toán
               </p>
             </div>
@@ -275,7 +275,7 @@ export const PaymentQrModal: React.FC<PaymentQrModalProps> = ({
             <div
               className={`rounded-xl border p-4 space-y-2.5 text-[12.5px] ${
                 isDark
-                  ? 'bg-[#0B0F19] border-white/10'
+                  ? 'bg-[#1c1c20] border-white/10'
                   : 'bg-[#f8faff] border-[#dfe6f0]'
               }`}
             >
@@ -284,7 +284,7 @@ export const PaymentQrModal: React.FC<PaymentQrModalProps> = ({
                   isDark ? 'border-white/10' : 'border-[#dfe6f0]'
                 }`}
               >
-                <span className={`font-semibold ${isDark ? 'text-slate-400' : 'text-[#52657a]'}`}>
+                <span className={`font-semibold ${isDark ? 'text-[#a1a1aa]' : 'text-[#52657a]'}`}>
                   Số tiền thanh toán
                 </span>
                 <span
@@ -296,19 +296,19 @@ export const PaymentQrModal: React.FC<PaymentQrModalProps> = ({
               </div>
 
               <div className="flex items-center justify-between gap-2">
-                <span className={isDark ? 'text-slate-400' : 'text-[#52657a]'}>
+                <span className={isDark ? 'text-[#a1a1aa]' : 'text-[#52657a]'}>
                   Đơn vị thụ hưởng
                 </span>
-                <strong className={isDark ? 'text-slate-100' : 'text-[#17324d]'}>
+                <strong className={isDark ? 'text-[#f4f4f6]' : 'text-[#17324d]'}>
                   PETSFRIEND STORE
                 </strong>
               </div>
 
               <div className="flex items-center justify-between gap-2">
-                <span className={isDark ? 'text-slate-400' : 'text-[#52657a]'}>Khách hàng</span>
+                <span className={isDark ? 'text-[#a1a1aa]' : 'text-[#52657a]'}>Khách hàng</span>
                 <strong
                   className={`truncate max-w-[220px] ${
-                    isDark ? 'text-slate-100' : 'text-[#17324d]'
+                    isDark ? 'text-[#f4f4f6]' : 'text-[#17324d]'
                   }`}
                 >
                   {customerName || 'Quý khách'}
@@ -316,28 +316,28 @@ export const PaymentQrModal: React.FC<PaymentQrModalProps> = ({
               </div>
 
               <div className="flex items-center justify-between gap-2">
-                <span className={isDark ? 'text-slate-400' : 'text-[#52657a]'}>Mã giao dịch</span>
+                <span className={isDark ? 'text-[#a1a1aa]' : 'text-[#52657a]'}>Mã giao dịch</span>
                 <button
                   type="button"
                   onClick={() => handleCopy(session.txnRef, 'mã giao dịch')}
                   className={`inline-flex items-center gap-1 font-mono font-bold cursor-pointer transition-colors ${
                     isDark
-                      ? 'text-slate-200 hover:text-[#60a5fa]'
+                      ? 'text-[#f4f4f6] hover:text-[#4c9aff]'
                       : 'text-[#17324d] hover:text-[#0667d0]'
                   }`}
                 >
                   <span>{session.txnRef}</span>
-                  <Copy className={`w-3.5 h-3.5 ${isDark ? 'text-slate-400' : 'text-[#52657a]'}`} />
+                  <Copy className={`w-3.5 h-3.5 ${isDark ? 'text-[#a1a1aa]' : 'text-[#52657a]'}`} />
                 </button>
               </div>
 
               <div className="flex items-center justify-between gap-2">
-                <span className={isDark ? 'text-slate-400' : 'text-[#52657a]'}>Nội dung</span>
+                <span className={isDark ? 'text-[#a1a1aa]' : 'text-[#52657a]'}>Nội dung</span>
                 <button
                   type="button"
                   onClick={() => handleCopy(transferContent, 'nội dung thanh toán')}
                   className={`inline-flex items-center gap-1 font-bold hover:underline cursor-pointer ${
-                    isDark ? 'text-[#60a5fa]' : 'text-[#0667d0]'
+                    isDark ? 'text-[#4c9aff]' : 'text-[#0667d0]'
                   }`}
                 >
                   <span>{transferContent}</span>
@@ -396,7 +396,7 @@ export const PaymentQrModal: React.FC<PaymentQrModalProps> = ({
                     rel="noopener noreferrer"
                     className={`py-2.5 px-3 rounded-xl border text-[12px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
                       isDark
-                        ? 'border-white/10 bg-[#0B0F19] text-slate-200 hover:border-[#60a5fa] hover:text-[#60a5fa]'
+                        ? 'border-white/10 bg-[#1c1c20] text-[#f4f4f6] hover:border-[#4c9aff] hover:text-[#4c9aff]'
                         : 'border-[#dfe6f0] hover:border-[#0667d0] bg-white text-[#17324d] hover:text-[#0667d0]'
                     }`}
                   >
@@ -411,7 +411,7 @@ export const PaymentQrModal: React.FC<PaymentQrModalProps> = ({
                   onClick={() => handleSandboxOutcome('failed')}
                   className={`py-2.5 px-3 rounded-xl border text-[12px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60 ${
                     isDark
-                      ? 'border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300'
+                      ? 'border-rose-500/30 bg-[#271519] hover:bg-[#331a20] text-[#fda4af]'
                       : 'border-rose-200 hover:bg-rose-50 text-rose-700'
                   } ${hasExternalGatewayUrl ? '' : 'sm:col-span-2'}`}
                 >

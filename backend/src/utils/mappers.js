@@ -1,14 +1,48 @@
 const fs = require('fs');
 const path = require('path');
 
-const PRODUCT_IMAGES_ROOT = path.resolve(__dirname, '../../../frontend/public/images/products');
+const PRODUCT_IMAGES_ROOT = path.resolve(__dirname, '../../uploads/products');
 const GALLERY_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+const DEFAULT_PRODUCT_IMAGE = '/uploads/products/19-bat-an-gom-su-chan-go-chong-truot/1.jpg';
+const LEGACY_FLAT_PRODUCT_IMAGE_MAP = {
+  '/images/prod-antifungal-cream.jpg': '/uploads/products/11-kem-tri-nam-vetderm/1.jpg',
+  '/images/prod-antifungal-spray.jpg': '/uploads/products/10-xit-dac-tri-nam-vet-care/1.jpg',
+  '/images/prod-cat-cage.jpg': '/uploads/products/17-chuong-meo-biet-thu-nhieu-tang/2.jpg',
+  '/images/prod-cat-litter-box.jpg': '/uploads/products/21-hop-cat-ve-sinh-khu-mui-cho-meo/1.jpg',
+  '/images/prod-cat-plush-bed.jpg': '/uploads/products/25-giuong-nem-long-cuu-cho-meo/2.jpg',
+  '/images/prod-ceramic-bowl.jpg': DEFAULT_PRODUCT_IMAGE,
+  '/images/prod-chicken-pate.jpg': '/uploads/products/03-pate-feline-feast-ga-ca-ngu/1.jpg',
+  '/images/prod-collar-leash.jpg': '/uploads/products/20-day-xich-vong-co-du-cho-cho/2.jpg',
+  '/images/prod-dog-bed.jpg': '/uploads/products/15-giuong-nem-memory-foam-cho-cho/2.jpg',
+  '/images/prod-dog-shampoo.jpg': '/uploads/products/08-sua-tam-cho-petsfriend-care/1.jpg',
+  '/images/prod-flea-drops.jpg': '/uploads/products/12-thuoc-nho-gay-petguard/1.jpg',
+  '/images/prod-pet-cage.jpg': '/uploads/products/16-long-chuong-cho-son-tinh-dien/2.jpg',
+  '/images/prod-tuna-pate.jpg': '/uploads/products/07-pate-whiskas-ca-ngu-tui/2.jpg',
+};
+
+function normalizeProductImagePath(raw) {
+  const clean = String(raw || '').trim();
+  if (!clean) return DEFAULT_PRODUCT_IMAGE;
+  if (clean.startsWith('/images/products/')) {
+    return `/uploads/products/${clean.slice('/images/products/'.length)}`;
+  }
+  if (clean.startsWith('/images/hero-')) {
+    return `/uploads/products/hero-banners/${clean.slice('/images/'.length)}`;
+  }
+  if (LEGACY_FLAT_PRODUCT_IMAGE_MAP[clean]) {
+    return LEGACY_FLAT_PRODUCT_IMAGE_MAP[clean];
+  }
+  if (clean.startsWith('/images/prod-')) {
+    return DEFAULT_PRODUCT_IMAGE;
+  }
+  return clean;
+}
 
 function buildProductGallery(primaryImage) {
-  const clean = String(primaryImage || '').trim();
+  const clean = primaryImage ? normalizeProductImagePath(primaryImage) : '';
   if (!clean) return [];
 
-  const match = clean.match(/^\/images\/products\/([^/]+)\/([^/?#]+)$/);
+  const match = clean.match(/^\/uploads\/products\/([^/]+)\/([^/?#]+)$/);
   if (!match) {
     return [clean];
   }
@@ -22,7 +56,7 @@ function buildProductGallery(primaryImage) {
         .readdirSync(folderPath)
         .filter((f) => GALLERY_IMAGE_EXTS.has(path.extname(f).toLowerCase()))
         .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
-        .map((f) => `/images/products/${folderName}/${f}`);
+        .map((f) => `/uploads/products/${folderName}/${f}`);
 
       if (files.length > 0) {
         return files.includes(clean)
@@ -31,7 +65,7 @@ function buildProductGallery(primaryImage) {
       }
     }
   } catch {
-    // Fallback below when static public directory is unavailable
+    // Fallback below when static uploads directory is unavailable
   }
 
   return [clean];
@@ -190,7 +224,7 @@ function mapProductRow(row, reviews = []) {
     category: row.CategoryCode,
     subType: row.SubType || defaultSubTypeByCat[row.CategoryCode] || 'Dụng cụ ăn uống',
     petType: row.PetType || 'both',
-    image: row.PrimaryImage,
+    image: normalizeProductImagePath(row.PrimaryImage),
     gallery: buildProductGallery(row.PrimaryImage),
     bgTone: '#eff5ff',
     stockCount: Number(row.StockCount || 0),
@@ -229,12 +263,14 @@ function mapOrderRow(row, itemRows = []) {
     customerPhone: row.CustomerPhone,
     customerEmail: row.CustomerEmail || undefined,
     staffName: row.StaffName || undefined,
+    customerConfirmed: Boolean(row.CustomerConfirmedAt),
+    customerConfirmedAt: row.CustomerConfirmedAt ? formatVnDateTime(row.CustomerConfirmedAt) : null,
     items: itemRows.map((it) => ({
       id: it.ProductId || `item-${it.OrderItemId}`,
       orderItemId: it.OrderItemId,
       productId: it.ProductId,
       name: it.ProductName,
-      image: it.ProductImage,
+      image: normalizeProductImagePath(it.ProductImage),
       price: Number(it.UnitPrice || 0),
       quantity: Number(it.Quantity || 1),
       variant: it.VariantLabel || 'Tiêu chuẩn',
@@ -296,11 +332,19 @@ function mapUserRow(row) {
     role: row.Role,
     gender: row.Gender || 'Nam',
     status: row.Status || 'active',
+    authProvider: row.AuthProvider || 'local',
+    hasLocalPassword:
+      row.HasLocalPassword === undefined || row.HasLocalPassword === null
+        ? true
+        : Boolean(row.HasLocalPassword),
     createdAt: row.CreatedAt,
   };
 }
 
 module.exports = {
+  DEFAULT_PRODUCT_IMAGE,
+  normalizeProductImagePath,
+  buildProductGallery,
   formatCurrency,
   formatVnDateTime,
   formatIsoDateOnly,

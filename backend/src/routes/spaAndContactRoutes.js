@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { optionalAuth, requireRole } = require('../middlewares/authMiddleware');
+const { verifyToken, optionalAuth, requireRole } = require('../middlewares/authMiddleware');
 const spaAndContactController = require('../controllers/spaAndContactController');
 
 // 1. Spa Packages (SpaPackages)
@@ -26,13 +26,11 @@ router.delete(
 );
 
 // 2. Service Bookings (ServiceBookings)
-router.get('/service-bookings', spaAndContactController.listServiceBookings);
-// Guest Booking Lookup — MUST be mounted before /service-bookings/:id
-router.get('/service-bookings/lookup', spaAndContactController.lookupServiceBooking);
-router.get('/service-bookings/:id', spaAndContactController.getServiceBookingById);
+router.get('/service-bookings', verifyToken, spaAndContactController.listServiceBookings);
+router.get('/service-bookings/:id', verifyToken, spaAndContactController.getServiceBookingById);
 router.post(
   '/service-bookings',
-  optionalAuth,
+  verifyToken,
   spaAndContactController.createServiceBooking
 );
 router.put(
@@ -61,7 +59,7 @@ router.patch(
 );
 router.post(
   '/service-bookings/:id/cancel',
-  optionalAuth,
+  verifyToken,
   spaAndContactController.cancelServiceBooking
 );
 router.delete(
@@ -84,7 +82,7 @@ router.get(
   requireRole('admin', 'staff'),
   spaAndContactController.getContactMessageById
 );
-router.post('/contact-messages', spaAndContactController.createContactMessage);
+router.post('/contact-messages', verifyToken, spaAndContactController.createContactMessage);
 router.patch(
   '/contact-messages/:id/status',
   optionalAuth,

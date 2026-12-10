@@ -10,8 +10,9 @@ const {
 const authController = require('../controllers/authController');
 const userController = require('../controllers/userController');
 
-// 1-4. Xác thực & tài khoản hiện tại (Auth)
+// 1-5. Xác thực & tài khoản hiện tại (Auth)
 router.post('/auth/login', authController.login);
+router.post('/auth/social', authController.socialLogin);
 router.post('/auth/register', authController.register);
 router.get('/auth/me', verifyToken, authController.getMe);
 router.put('/auth/change-password', verifyToken, authController.changePassword);

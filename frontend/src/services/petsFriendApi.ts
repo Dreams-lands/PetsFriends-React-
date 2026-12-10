@@ -1,6 +1,7 @@
 import axios from "axios";
 import type {
   AddressRecord,
+  CartItem,
   DeliveryMethodId,
   LookupOrderEntry,
   OrderStatus,
@@ -92,6 +93,8 @@ export interface AuthUserDto {
   email: string;
   phone: string;
   role: "customer" | WorkspaceUserRole;
+  authProvider?: string;
+  hasLocalPassword?: boolean;
 }
 
 export interface CreateOrderPayload {
@@ -108,6 +111,7 @@ export interface CreateOrderPayload {
   status?: OrderStatus;
   totalAmount: number;
   staffName?: string;
+  clientAppUrl?: string;
   items: Array<{
     productId: string;
     name: string;
@@ -225,21 +229,11 @@ export const petsFriendApi = {
     return res.data;
   },
 
-  // 3. Đơn hàng Online, Bán tại quầy POS & Tra cứu khách vãng lai
+  // 3. Đơn hàng Online & Bán tại quầy POS
   getOrders: async (params?: {
     userId?: number;
   }): Promise<LookupOrderEntry[]> => {
     const res = await http.get<LookupOrderEntry[]>("/orders", { params });
-    return res.data;
-  },
-
-  lookupGuestOrder: async (
-    phone: string,
-    orderCode: string,
-  ): Promise<LookupOrderEntry> => {
-    const res = await http.get<LookupOrderEntry>("/orders/lookup", {
-      params: { phone, orderCode },
-    });
     return res.data;
   },
 
@@ -254,6 +248,11 @@ export const petsFriendApi = {
       status: PaymentStatus;
       nextStep: string | null;
     };
+    emailConfirmation?: {
+      sent: boolean;
+      recipientEmail?: string;
+      error?: string;
+    };
   }> => {
     const res = await http.post<{
       message: string;
@@ -264,7 +263,28 @@ export const petsFriendApi = {
         status: PaymentStatus;
         nextStep: string | null;
       };
+      emailConfirmation?: {
+        sent: boolean;
+        recipientEmail?: string;
+        error?: string;
+      };
     }>("/orders", payload);
+    return res.data;
+  },
+
+  confirmOrderEmail: async (payload: {
+    orderCode: string;
+    token: string;
+  }): Promise<{
+    success: boolean;
+    message: string;
+    order: LookupOrderEntry;
+  }> => {
+    const res = await http.post<{
+      success: boolean;
+      message: string;
+      order: LookupOrderEntry;
+    }>("/orders/confirm-email", payload);
     return res.data;
   },
 
@@ -313,6 +333,61 @@ export const petsFriendApi = {
     }>("/auth/register", payload);
     if (res.data.token) setStoredAuthToken(res.data.token);
     return res.data;
+  },
+
+  socialLogin: async (payload: {
+    provider: "google";
+    idToken?: string;
+    accessToken?: string;
+  }): Promise<{
+    message: string;
+    token?: string;
+    user: AuthUserDto;
+    addresses: AddressRecord[];
+    wishlist?: string[];
+  }> => {
+    const res = await http.post<{
+      message: string;
+      token?: string;
+      user: AuthUserDto;
+      addresses: AddressRecord[];
+      wishlist?: string[];
+    }>("/auth/social", payload);
+    if (res.data.token) setStoredAuthToken(res.data.token);
+    return res.data;
+  },
+
+  changePassword: async (payload: {
+    currentPassword?: string;
+    newPassword: string;
+  }): Promise<{ message: string }> => {
+    const res = await http.put<{ message: string }>(
+      "/auth/change-password",
+      payload,
+    );
+    return res.data;
+  },
+
+  // 4B. Giỏ hàng đồng bộ đa thiết bị
+  getCart: async (): Promise<CartItem[]> => {
+    const res = await http.get<{ items: CartItem[] }>("/cart");
+    return Array.isArray(res.data?.items) ? res.data.items : [];
+  },
+
+  saveCart: async (items: CartItem[]): Promise<CartItem[]> => {
+    const res = await http.put<{ items: CartItem[] }>("/cart", { items });
+    return Array.isArray(res.data?.items) ? res.data.items : [];
+  },
+
+  mergeCart: async (items: CartItem[]): Promise<CartItem[]> => {
+    const res = await http.post<{ items: CartItem[] }>("/cart/merge", {
+      items,
+    });
+    return Array.isArray(res.data?.items) ? res.data.items : [];
+  },
+
+  clearCart: async (): Promise<void> => {
+    await http.delete("/cart");
   },
 
   updateProfile: async (

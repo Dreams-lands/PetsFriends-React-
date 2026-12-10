@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const { poolPromise } = require('../../../api/db');
 const { mapUserRow, mapAddressRow, normalizePhoneDigits } = require('../utils/mappers');
 const {
@@ -102,7 +103,7 @@ async function login(payload = {}) {
   }
 
   if (matchedRows.length === 0) {
-    throw new AppError('Tên đăng nhập / email hoặc mật khẩu không chính xác.', 401);
+    throw new AppError('Email hoặc mật khẩu sai', 401);
   }
 
   const matchedRow =
@@ -166,11 +167,11 @@ async function register(payload = {}) {
   const pool = await poolPromise;
 
   const [dupEmail] = await pool.query(
-    'SELECT UserId FROM Users WHERE LOWER(Email) = LOWER(?)',
+    'SELECT UserId FROM Users WHERE LOWER(TRIM(Email)) = LOWER(?)',
     [resolvedEmail]
   );
   if (dupEmail.length > 0) {
-    throw new AppError('Email này đã được đăng ký tài khoản.', 409);
+    throw new AppError('Email đã tồn tại', 409);
   }
 
   if (resolvedUsername) {
@@ -381,11 +382,11 @@ async function createUserByAdmin(payload = {}) {
   const pool = await poolPromise;
 
   const [dupEmail] = await pool.query(
-    'SELECT UserId FROM Users WHERE LOWER(Email) = LOWER(?)',
+    'SELECT UserId FROM Users WHERE LOWER(TRIM(Email)) = LOWER(?)',
     [resolvedEmail]
   );
   if (dupEmail.length > 0) {
-    throw new AppError('Email này đã được sử dụng.', 409);
+    throw new AppError('Email đã tồn tại', 409);
   }
 
   if (resolvedUsername) {
@@ -506,11 +507,11 @@ async function updateUserByAdmin(userId, payload = {}) {
   }
 
   const [dupEmail] = await pool.query(
-    'SELECT UserId FROM Users WHERE LOWER(Email) = LOWER(?) AND UserId <> ?',
+    'SELECT UserId FROM Users WHERE LOWER(TRIM(Email)) = LOWER(?) AND UserId <> ?',
     [mergedEmail, uid]
   );
   if (dupEmail.length > 0) {
-    throw new AppError('Email này đã thuộc về tài khoản khác.', 409);
+    throw new AppError('Email đã tồn tại', 409);
   }
 
   if (mergedUsername) {
@@ -633,11 +634,11 @@ async function updateProfile(userId, payload = {}) {
   }
 
   const [dupCheck] = await pool.query(
-    'SELECT UserId FROM Users WHERE LOWER(Email) = LOWER(?) AND UserId <> ?',
+    'SELECT UserId FROM Users WHERE LOWER(TRIM(Email)) = LOWER(?) AND UserId <> ?',
     [mergedEmail, uid]
   );
   if (dupCheck.length > 0) {
-    throw new AppError('Email này đã thuộc về tài khoản khác.', 409);
+    throw new AppError('Email đã tồn tại', 409);
   }
 
   let mergedPhone = existing.Phone;
@@ -679,16 +680,13 @@ async function changePassword(userId, payload = {}) {
   const uid = validateUserId(userId);
   const { currentPassword, newPassword } = payload || {};
 
-  if (!currentPassword || !newPassword || String(newPassword).length < 6) {
-    throw new AppError(
-      'Vui lòng nhập mật khẩu hiện tại và mật khẩu mới tối thiểu 6 ký tự.',
-      400
-    );
+  if (!newPassword || String(newPassword).length < 6) {
+    throw new AppError('Mật khẩu mới phải có ít nhất 6 ký tự.', 400);
   }
 
   const pool = await poolPromise;
   const [userRows] = await pool.query(
-    'SELECT PasswordHash FROM Users WHERE UserId = ?',
+    'SELECT PasswordHash, HasLocalPassword FROM Users WHERE UserId = ?',
     [uid]
   );
 
@@ -696,18 +694,228 @@ async function changePassword(userId, payload = {}) {
     throw new AppError('Không tìm thấy tài khoản.', 404);
   }
 
-  const isMatch = await verifyPassword(currentPassword, userRows[0].PasswordHash);
-  if (!isMatch) {
-    throw new AppError('Mật khẩu hiện tại không chính xác.', 400);
+  const hasLocalPassword =
+    userRows[0].HasLocalPassword === undefined || userRows[0].HasLocalPassword === null
+      ? true
+      : Boolean(userRows[0].HasLocalPassword);
+
+  if (hasLocalPassword) {
+    if (!currentPassword) {
+      throw new AppError(
+        'Vui lòng nhập mật khẩu hiện tại và mật khẩu mới tối thiểu 6 ký tự.',
+        400
+      );
+    }
+    const isMatch = await verifyPassword(currentPassword, userRows[0].PasswordHash);
+    if (!isMatch) {
+      throw new AppError('Mật khẩu hiện tại không chính xác.', 400);
+    }
   }
 
   const hashed = await hashPassword(newPassword);
-  await pool.query('UPDATE Users SET PasswordHash = ? WHERE UserId = ?', [
-    hashed,
-    uid,
-  ]);
+  await pool.query(
+    'UPDATE Users SET PasswordHash = ?, HasLocalPassword = 1 WHERE UserId = ?',
+    [hashed, uid]
+  );
 
   return { updated: true };
+}
+
+async function fetchJsonStrict(url, options = {}, providerLabel = 'OAuth') {
+  let res;
+  try {
+    res = await fetch(url, options);
+  } catch (err) {
+    throw new AppError(
+      `Không thể kết nối tới máy chủ xác thực ${providerLabel}. Vui lòng thử lại sau.`,
+      502
+    );
+  }
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+  return { ok: res.ok, status: res.status, data };
+}
+
+async function verifyGoogleCredentials({ idToken, accessToken }) {
+  const clientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
+  if (!clientId) {
+    throw new AppError('Chưa cấu hình GOOGLE_CLIENT_ID trên máy chủ.', 400);
+  }
+
+  const cleanIdToken = String(idToken || '').trim();
+  const cleanAccessToken = String(accessToken || '').trim();
+  if (!cleanIdToken && !cleanAccessToken) {
+    throw new AppError('Vui lòng cung cấp Google token để đăng nhập.', 400);
+  }
+
+  if (cleanIdToken) {
+    const { ok, data } = await fetchJsonStrict(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(cleanIdToken)}`,
+      {},
+      'Google'
+    );
+    if (!ok || !data || !data.sub) {
+      throw new AppError('Token Google không hợp lệ hoặc đã hết hạn.', 401);
+    }
+    if (String(data.aud || '') !== clientId) {
+      throw new AppError('Token Google không khớp với ứng dụng (Client ID).', 401);
+    }
+    if (data.email_verified !== true && data.email_verified !== 'true') {
+      throw new AppError('Tài khoản Google chưa xác minh địa chỉ Email.', 400);
+    }
+    const email = String(data.email || '').trim();
+    if (!email || !isValidEmail(email)) {
+      throw new AppError('Không lấy được Email hợp lệ từ tài khoản Google.', 400);
+    }
+    return {
+      provider: 'google',
+      providerId: String(data.sub),
+      email,
+      fullName: String(data.name || '').trim() || email.split('@')[0],
+    };
+  }
+
+  const { ok: infoOk, data: tokenInfo } = await fetchJsonStrict(
+    `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(cleanAccessToken)}`,
+    {},
+    'Google'
+  );
+  if (!infoOk || !tokenInfo) {
+    throw new AppError('Access token Google không hợp lệ hoặc đã hết hạn.', 401);
+  }
+  const tokenAud = String(tokenInfo.aud || tokenInfo.azp || '');
+  if (tokenAud !== clientId) {
+    throw new AppError('Access token Google không khớp với ứng dụng (Client ID).', 401);
+  }
+
+  const { ok: userOk, data: userInfo } = await fetchJsonStrict(
+    'https://www.googleapis.com/oauth2/v3/userinfo',
+    { headers: { Authorization: `Bearer ${cleanAccessToken}` } },
+    'Google'
+  );
+  if (!userOk || !userInfo || !(userInfo.sub || tokenInfo.sub)) {
+    throw new AppError('Không thể lấy thông tin tài khoản từ Google.', 401);
+  }
+  const verified =
+    userInfo.email_verified === true ||
+    userInfo.email_verified === 'true' ||
+    tokenInfo.email_verified === true ||
+    tokenInfo.email_verified === 'true';
+  if (!verified) {
+    throw new AppError('Tài khoản Google chưa xác minh địa chỉ Email.', 400);
+  }
+
+  const email = String(userInfo.email || tokenInfo.email || '').trim();
+  if (!email || !isValidEmail(email)) {
+    throw new AppError('Không lấy được Email hợp lệ từ tài khoản Google.', 400);
+  }
+  return {
+    provider: 'google',
+    providerId: String(userInfo.sub || tokenInfo.sub),
+    email,
+    fullName: String(userInfo.name || '').trim() || email.split('@')[0],
+  };
+}
+
+async function socialLogin(payload = {}) {
+  const provider = String(payload?.provider || '').trim().toLowerCase();
+  if (provider !== 'google') {
+    throw new AppError(
+      'Nhà cung cấp đăng nhập không hợp lệ (hiện chỉ hỗ trợ google).',
+      400
+    );
+  }
+
+  const verifiedProfile = await verifyGoogleCredentials(payload);
+
+  const pool = await poolPromise;
+  const [existingRows] = await pool.query(
+    `
+      SELECT *
+      FROM Users
+      WHERE LOWER(TRIM(Email)) = LOWER(?)
+         OR (AuthProvider = ? AND ProviderId = ?)
+      ORDER BY CASE WHEN AuthProvider = ? AND ProviderId = ? THEN 0 ELSE 1 END, UserId ASC
+      LIMIT 1
+    `,
+    [
+      verifiedProfile.email,
+      verifiedProfile.provider,
+      verifiedProfile.providerId,
+      verifiedProfile.provider,
+      verifiedProfile.providerId,
+    ]
+  );
+
+  let userRow;
+  if (existingRows.length > 0) {
+    const existing = existingRows[0];
+    if (existing.Status && existing.Status !== 'active') {
+      throw new AppError(
+        'Tài khoản của bạn hiện đang bị khóa hoặc tạm ngưng hoạt động.',
+        403
+      );
+    }
+
+    await pool.query(
+      `
+        UPDATE Users
+        SET AuthProvider = ?,
+            ProviderId = ?,
+            FullName = COALESCE(NULLIF(FullName, ''), ?)
+        WHERE UserId = ?
+      `,
+      [
+        verifiedProfile.provider,
+        verifiedProfile.providerId,
+        verifiedProfile.fullName.slice(0, 120),
+        existing.UserId,
+      ]
+    );
+
+    const [reloaded] = await pool.query('SELECT * FROM Users WHERE UserId = ?', [
+      existing.UserId,
+    ]);
+    userRow = reloaded[0];
+  } else {
+    const randomHash = await hashPassword(crypto.randomBytes(24).toString('hex'));
+    const [insertRes] = await pool.query(
+      `
+        INSERT INTO Users (
+          Username, FullName, Email, Phone, PasswordHash, Role, Gender, Status,
+          AuthProvider, ProviderId, HasLocalPassword
+        )
+        VALUES (NULL, ?, ?, NULL, ?, 'customer', 'Nam', 'active', ?, ?, 0)
+      `,
+      [
+        verifiedProfile.fullName.slice(0, 120),
+        verifiedProfile.email.slice(0, 150),
+        randomHash,
+        verifiedProfile.provider,
+        verifiedProfile.providerId.slice(0, 120),
+      ]
+    );
+    const [inserted] = await pool.query('SELECT * FROM Users WHERE UserId = ?', [
+      insertRes.insertId,
+    ]);
+    userRow = inserted[0];
+  }
+
+  const user = mapUserRow(userRow);
+  const { addresses, wishlist } = await fetchUserAddressesAndWishlist(pool, user.userId);
+  const token = signUserToken(user);
+
+  return {
+    message: 'Đăng nhập thành công!',
+    token,
+    user,
+    addresses,
+    wishlist,
+  };
 }
 
 async function listAllAddresses() {
@@ -920,6 +1128,7 @@ async function deleteUserAddress(userId, addressId) {
 module.exports = {
   AppError,
   login,
+  socialLogin,
   register,
   getProfileMe,
   lookupByPhone,

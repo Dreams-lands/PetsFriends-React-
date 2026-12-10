@@ -302,7 +302,7 @@ async function findBookingRowByIdOrCode(pool, idOrCode) {
   return rows[0] || null;
 }
 
-async function listServiceBookings(queryParams = {}) {
+async function listServiceBookings(queryParams = {}, reqUser = null) {
   const {
     userId,
     phone,
@@ -318,19 +318,31 @@ async function listServiceBookings(queryParams = {}) {
   let query = 'SELECT * FROM ServiceBookings WHERE 1=1';
   const params = [];
 
-  if (userId !== undefined && userId !== null && String(userId).trim() !== '') {
-    const uid = Number(userId);
-    if (Number.isNaN(uid)) {
-      throw new AppError('Mã người dùng không hợp lệ.', 400);
+  const isStaffOrAdmin = Boolean(
+    reqUser && ['admin', 'staff'].includes(reqUser.role)
+  );
+  if (reqUser && !isStaffOrAdmin) {
+    const authUid = Number(reqUser.userId);
+    if (!Number.isInteger(authUid) || authUid <= 0) {
+      throw new AppError('Phiên đăng nhập không hợp lệ.', 401);
     }
     query += ' AND UserId = ?';
-    params.push(uid);
-  }
+    params.push(authUid);
+  } else {
+    if (userId !== undefined && userId !== null && String(userId).trim() !== '') {
+      const uid = Number(userId);
+      if (Number.isNaN(uid)) {
+        throw new AppError('Mã người dùng không hợp lệ.', 400);
+      }
+      query += ' AND UserId = ?';
+      params.push(uid);
+    }
 
-  if (phone !== undefined && phone !== null && String(phone).trim() !== '') {
-    const cleanPhone = toCleanPhone(phone);
-    query += ` AND ${sqlNormalizedPhoneExpr('CustomerPhone')} = ?`;
-    params.push(cleanPhone || '__NONE__');
+    if (phone !== undefined && phone !== null && String(phone).trim() !== '') {
+      const cleanPhone = toCleanPhone(phone);
+      query += ` AND ${sqlNormalizedPhoneExpr('CustomerPhone')} = ?`;
+      params.push(cleanPhone || '__NONE__');
+    }
   }
 
   if (status && String(status).trim() !== '' && String(status).trim() !== 'all') {
@@ -401,44 +413,20 @@ async function listServiceBookings(queryParams = {}) {
   return rows.map(mapBookingRow);
 }
 
-async function lookupServiceBooking({ phone, bookingCode, code } = {}) {
-  const cleanPhone = toCleanPhone(phone);
-  const cleanCode = String(bookingCode || code || '')
-    .trim()
-    .replace(/^#/, '')
-    .toUpperCase();
-
-  if (!cleanPhone || !cleanCode) {
-    throw new AppError(
-      'Vui lòng cung cấp số điện thoại và mã lịch hẹn để tra cứu.',
-      400
-    );
-  }
-
-  const pool = await poolPromise;
-  const [rows] = await pool.query(
-    `
-      SELECT *
-      FROM ServiceBookings
-      WHERE UPPER(BookingCode) = ?
-        AND ${sqlNormalizedPhoneExpr('CustomerPhone')} = ?
-      LIMIT 1
-    `,
-    [cleanCode, cleanPhone]
-  );
-
-  if (rows.length === 0) {
-    throw new AppError('Không tìm thấy lịch hẹn khớp với thông tin tra cứu.', 404);
-  }
-
-  return mapBookingRow(rows[0]);
-}
-
-async function getServiceBookingById(id) {
+async function getServiceBookingById(id, reqUser = null) {
   const pool = await poolPromise;
   const row = await findBookingRowByIdOrCode(pool, id);
   if (!row) {
     throw new AppError('Không tìm thấy lịch hẹn.', 404);
+  }
+  if (reqUser && !['admin', 'staff'].includes(reqUser.role)) {
+    if (
+      row.UserId === null ||
+      row.UserId === undefined ||
+      Number(row.UserId) !== Number(reqUser.userId)
+    ) {
+      throw new AppError('Bạn không có quyền xem lịch hẹn này.', 403);
+    }
   }
   return mapBookingRow(row);
 }
@@ -565,8 +553,19 @@ async function createServiceBooking(body = {}, reqUser = null) {
     }
   }
 
+  if (!reqUser || !reqUser.userId) {
+    throw new AppError('Vui lòng đăng nhập để đặt lịch chăm sóc.', 401);
+  }
+
+  const isStaffOrAdmin = ['admin', 'staff'].includes(reqUser.role);
   let resolvedUserId = null;
-  if (body.userId !== undefined && body.userId !== null && String(body.userId).trim() !== '') {
+  if (!isStaffOrAdmin) {
+    const parsedUid = Number(reqUser.userId);
+    if (!Number.isInteger(parsedUid) || parsedUid <= 0) {
+      throw new AppError('Phiên đăng nhập không hợp lệ.', 401);
+    }
+    resolvedUserId = parsedUid;
+  } else if (body.userId !== undefined && body.userId !== null && String(body.userId).trim() !== '') {
     const parsedUid = Number(body.userId);
     if (!Number.isNaN(parsedUid) && parsedUid > 0) {
       const [uRows] = await pool.query('SELECT UserId FROM Users WHERE UserId = ?', [
@@ -576,19 +575,14 @@ async function createServiceBooking(body = {}, reqUser = null) {
         resolvedUserId = parsedUid;
       }
     }
-  } else if (reqUser && reqUser.role === 'customer' && reqUser.userId) {
-    const parsedUid = Number(reqUser.userId);
-    if (!Number.isNaN(parsedUid) && parsedUid > 0) {
-      resolvedUserId = parsedUid;
-    }
   }
 
   const petNameOrType = String(body.petName || body.petNameOrType || 'Thú cưng')
     .trim()
     .slice(0, 120) || 'Thú cưng';
-  const timeSlot = String(body.timeSlot || '10:30 Sáng')
+  const timeSlot = String(body.timeSlot || '10:30')
     .trim()
-    .slice(0, 40) || '10:30 Sáng';
+    .slice(0, 40) || '10:30';
   const customerName = String(body.customerName || 'Khách PetsFriend')
     .trim()
     .slice(0, 120) || 'Khách PetsFriend';
@@ -774,7 +768,11 @@ async function updateServiceBooking(id, body = {}) {
   return mapBookingRow(updatedRows[0]);
 }
 
-async function cancelServiceBooking(id, { reqUser = null, phone = '' } = {}) {
+async function cancelServiceBooking(id, { reqUser = null } = {}) {
+  if (!reqUser || !reqUser.userId) {
+    throw new AppError('Vui lòng đăng nhập để hủy lịch hẹn.', 401);
+  }
+
   const pool = await poolPromise;
   const existing = await findBookingRowByIdOrCode(pool, id);
   if (!existing) {
@@ -803,13 +801,8 @@ async function cancelServiceBooking(id, { reqUser = null, phone = '' } = {}) {
         existing.UserId !== undefined &&
         Number(existing.UserId) === Number(reqUser.userId)
     );
-    const cleanInputPhone = toCleanPhone(phone);
-    const cleanBookingPhone = toCleanPhone(existing.CustomerPhone);
-    const ownsByPhone = Boolean(
-      cleanInputPhone && cleanBookingPhone && cleanInputPhone === cleanBookingPhone
-    );
 
-    if (!ownsByUser && !ownsByPhone) {
+    if (!ownsByUser) {
       throw new AppError('Bạn không có quyền hủy lịch hẹn này.', 403);
     }
   }
@@ -1015,7 +1008,6 @@ module.exports = {
   updateSpaPackage,
   deleteSpaPackage,
   listServiceBookings,
-  lookupServiceBooking,
   getServiceBookingById,
   createServiceBooking,
   updateServiceBooking,

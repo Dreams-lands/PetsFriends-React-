@@ -77,7 +77,7 @@ export const AdminInventoryView: React.FC<AdminInventoryViewProps> = ({
   const [formOriginalPrice, setFormOriginalPrice] = useState('');
   const [formDiscountPercent, setFormDiscountPercent] = useState<number | ''>('');
   const [formStock, setFormStock] = useState(25);
-  const [formImage, setFormImage] = useState('/images/prod-ceramic-bowl.jpg');
+  const [formImage, setFormImage] = useState(DEFAULT_PRODUCT_IMAGE_FALLBACK);
   const [formPackSize, setFormPackSize] = useState('Chó & Mèo • Tiêu chuẩn');
   const [formFeatured, setFormFeatured] = useState(false);
 
@@ -146,7 +146,7 @@ export const AdminInventoryView: React.FC<AdminInventoryViewProps> = ({
       setFormOriginalPrice('');
       setFormDiscountPercent('');
       setFormStock(25);
-      setFormImage('/images/prod-ceramic-bowl.jpg');
+      setFormImage(DEFAULT_PRODUCT_IMAGE_FALLBACK);
       setFormPackSize('Chó & Mèo • Tiêu chuẩn');
       setFormFeatured(false);
     }
@@ -220,8 +220,8 @@ export const AdminInventoryView: React.FC<AdminInventoryViewProps> = ({
           category: formCat,
           subType: formSubType as ProductItem['subType'],
           petType: formPetType,
-          image: formImage.trim() || '/images/prod-ceramic-bowl.jpg',
-          gallery: [formImage.trim() || '/images/prod-ceramic-bowl.jpg'],
+          image: formImage.trim() || DEFAULT_PRODUCT_IMAGE_FALLBACK,
+          gallery: [formImage.trim() || DEFAULT_PRODUCT_IMAGE_FALLBACK],
           bgTone: '#eff5ff',
           stockCount: formStock,
           highlights: ['Chính hãng PetsFriend Flagship', 'Kiểm tra kỹ trước khi giao'],
@@ -845,7 +845,7 @@ export const AdminInventoryView: React.FC<AdminInventoryViewProps> = ({
                       type="text"
                       value={formImage}
                       onChange={(e) => setFormImage(e.target.value)}
-                      placeholder="/images/products/.../1.jpg"
+                      placeholder="/uploads/products/.../1.jpg"
                       className="w-full h-10 px-3 rounded-xl border border-[#dfe6f0] bg-[#f8faff] text-[13px]"
                     />
                   </div>

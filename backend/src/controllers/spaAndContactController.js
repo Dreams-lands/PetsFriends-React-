@@ -58,17 +58,11 @@ async function deleteSpaPackage(req, res) {
 
 async function listServiceBookings(req, res) {
   try {
-    const bookings = await spaAndContactService.listServiceBookings(req.query || {});
+    const bookings = await spaAndContactService.listServiceBookings(
+      req.query || {},
+      req.user || null
+    );
     return res.status(200).json(bookings);
-  } catch (err) {
-    return res.status(err.statusCode || 500).json({ message: err.message });
-  }
-}
-
-async function lookupServiceBooking(req, res) {
-  try {
-    const booking = await spaAndContactService.lookupServiceBooking(req.query || {});
-    return res.status(200).json(booking);
   } catch (err) {
     return res.status(err.statusCode || 500).json({ message: err.message });
   }
@@ -76,7 +70,10 @@ async function lookupServiceBooking(req, res) {
 
 async function getServiceBookingById(req, res) {
   try {
-    const booking = await spaAndContactService.getServiceBookingById(req.params.id);
+    const booking = await spaAndContactService.getServiceBookingById(
+      req.params.id,
+      req.user || null
+    );
     return res.status(200).json(booking);
   } catch (err) {
     return res.status(err.statusCode || 500).json({ message: err.message });
@@ -207,7 +204,6 @@ module.exports = {
   updateSpaPackage,
   deleteSpaPackage,
   listServiceBookings,
-  lookupServiceBooking,
   getServiceBookingById,
   createServiceBooking,
   updateServiceBooking,

@@ -289,6 +289,7 @@ describe('PetsFriend Full Backend & REST API Integration Suite (PORT 5062)', () 
       const expectedPaths = [
         '/health',
         '/auth/login',
+        '/auth/social',
         '/auth/register',
         '/auth/me',
         '/categories',
@@ -306,19 +307,20 @@ describe('PetsFriend Full Backend & REST API Integration Suite (PORT 5062)', () 
         '/upload',
         '/products/upload-image',
         '/orders',
-        '/orders/lookup',
+        '/orders/confirm-email',
         '/orders/{id}',
         '/orders/{id}/items',
         '/orders/{id}/status',
         '/orders/{id}/cancel',
         '/order-items',
+        '/cart',
+        '/cart/merge',
         '/analytics/overview',
         '/analytics/daily',
         '/analytics/period',
         '/spa-packages',
         '/spa-packages/{id}',
         '/service-bookings',
-        '/service-bookings/lookup',
         '/service-bookings/{id}',
         '/service-bookings/{id}/status',
         '/service-bookings/{id}/assign-staff',
@@ -495,7 +497,7 @@ describe('PetsFriend Full Backend & REST API Integration Suite (PORT 5062)', () 
           priceNum: 200000,
           originalPriceNum: 250000,
           stockCount: 5,
-          image: '/images/prod-chicken-pate.jpg',
+          image: '/uploads/products/03-pate-feline-feast-ga-ca-ngu/1.jpg',
           isFeatured: true,
         },
       });
@@ -514,7 +516,7 @@ describe('PetsFriend Full Backend & REST API Integration Suite (PORT 5062)', () 
           name: 'Sản phẩm trùng SKU',
           category: 'food',
           priceNum: 150000,
-          image: '/images/prod-chicken-pate.jpg',
+          image: '/uploads/products/03-pate-feline-feast-ga-ca-ngu/1.jpg',
         },
       });
       assert.equal(dupRes.status, 409);
@@ -528,7 +530,7 @@ describe('PetsFriend Full Backend & REST API Integration Suite (PORT 5062)', () 
           name: 'Sản phẩm sai danh mục',
           category: 'non-existent-category',
           priceNum: 150000,
-          image: '/images/prod-chicken-pate.jpg',
+          image: '/uploads/products/03-pate-feline-feast-ga-ca-ngu/1.jpg',
         },
       });
       assert.equal(badCatRes.status, 400);
@@ -593,8 +595,15 @@ describe('PetsFriend Full Backend & REST API Integration Suite (PORT 5062)', () 
     });
 
     it('Handles product reviews CRUD cleanly and returns 404 (not 500) for non-existent SKU', async () => {
+      const unauthRevRes = await apiRequest(`/api/products/${TEST_PRODUCT_ID}/reviews`, {
+        method: 'POST',
+        body: { author: 'Guest', rating: 5, comment: 'Chưa đăng nhập' },
+      });
+      assert.equal(unauthRevRes.status, 401);
+
       const missingSkuRes = await apiRequest('/api/products/non-existent-sku/reviews', {
         method: 'POST',
+        token: customerToken,
         body: { author: 'Tester', rating: 5, comment: 'Không tồn tại' },
       });
       assert.equal(missingSkuRes.status, 404);
@@ -671,9 +680,39 @@ describe('PetsFriend Full Backend & REST API Integration Suite (PORT 5062)', () 
   describe('5. Orders, Stock Protection, Price Tampering Prevention & Self-Cancel', () => {
     let createdOrderCode = TEST_ORDER_CODE;
 
+    it('Requires login on POST /api/orders (401) and blocks customer from POS orders (403)', async () => {
+      const unauthRes = await apiRequest('/api/orders', {
+        method: 'POST',
+        body: {
+          customerName: 'Guest',
+          customerPhone: TEST_ORDER_PHONE_RAW,
+          deliveryMethod: 'delivery',
+          shippingAddress: '100 Lê Lợi',
+          paymentMethod: 'cod',
+          items: [{ productId: TEST_PRODUCT_ID, quantity: 1 }],
+        },
+      });
+      assert.equal(unauthRes.status, 401);
+
+      const posDenied = await apiRequest('/api/orders', {
+        method: 'POST',
+        token: customerToken,
+        body: {
+          customerName: 'POS By Customer',
+          customerPhone: TEST_ORDER_PHONE_RAW,
+          deliveryMethod: 'pickup',
+          paymentMethod: 'cod',
+          orderSource: 'pos',
+          items: [{ productId: TEST_PRODUCT_ID, quantity: 1 }],
+        },
+      });
+      assert.equal(posDenied.status, 403);
+    });
+
     it('Rejects over-stock order (quantity: 50 when stockCount === 5) with 400 and preserves stockCount === 5', async () => {
       const overRes = await apiRequest('/api/orders', {
         method: 'POST',
+        token: customerToken,
         body: {
           customerName: 'Khách Đặt Quá Kho',
           customerPhone: TEST_ORDER_PHONE_RAW,
@@ -685,7 +724,7 @@ describe('PetsFriend Full Backend & REST API Integration Suite (PORT 5062)', () 
             {
               productId: TEST_PRODUCT_ID,
               name: 'Bánh thưởng E2E Cá Hồi',
-              image: '/images/prod-chicken-pate.jpg',
+              image: '/uploads/products/03-pate-feline-feast-ga-ca-ngu/1.jpg',
               price: 200000,
               quantity: 50,
             },
@@ -702,6 +741,7 @@ describe('PetsFriend Full Backend & REST API Integration Suite (PORT 5062)', () 
     it('Creates valid order (quantity: 2) ignoring tampered client price: 1 -> totalAmount === 400000 & stockCount === 3', async () => {
       const orderRes = await apiRequest('/api/orders', {
         method: 'POST',
+        token: customerToken,
         body: {
           orderCode: TEST_ORDER_CODE,
           customerName: 'Khách Hàng E2E',
@@ -714,7 +754,7 @@ describe('PetsFriend Full Backend & REST API Integration Suite (PORT 5062)', () 
             {
               productId: TEST_PRODUCT_ID,
               name: 'Bánh thưởng E2E Cá Hồi',
-              image: '/images/prod-chicken-pate.jpg',
+              image: '/uploads/products/03-pate-feline-feast-ga-ca-ngu/1.jpg',
               price: 1, // Tampered client price!
               quantity: 2,
             },
@@ -725,32 +765,34 @@ describe('PetsFriend Full Backend & REST API Integration Suite (PORT 5062)', () 
       const order = unwrapEntity(orderRes.data, 'order');
       createdOrderCode = order.orderCode || order.id;
       assert.equal(order.totalAmount, 400000);
+      assert.equal(order.isGuest, false);
 
       const prodRes = await apiRequest(`/api/products/${TEST_PRODUCT_ID}`);
       const prod = unwrapEntity(prodRes.data, 'product');
       assert.equal(prod.stockCount, 3);
     });
 
-    it('Finds order via GET /api/orders/lookup with normalized digits 0988777666', async () => {
+    it('Removes guest /orders/lookup and scopes GET /api/orders to authenticated member', async () => {
       const lookupRes = await apiRequest(
         `/api/orders/lookup?phone=${TEST_ORDER_PHONE_DIGITS}&orderCode=${encodeURIComponent(createdOrderCode)}`
       );
-      assert.equal(lookupRes.status, 200, `Order lookup failed: ${JSON.stringify(lookupRes.data)}`);
-      const lookedUp = unwrapEntity(lookupRes.data, 'order');
-      assert.equal(lookedUp.orderCode || lookedUp.id, createdOrderCode);
-      assert.equal(lookedUp.totalAmount, 400000);
+      assert.notEqual(lookupRes.status, 200);
+
+      const listRes = await apiRequest('/api/orders', { token: customerToken });
+      assert.equal(listRes.status, 200);
+      assert.ok(Array.isArray(listRes.data));
+      assert.ok(listRes.data.some((o) => (o.orderCode || o.id) === createdOrderCode));
     });
 
-    it('Enforces ownership on self-cancel (wrong phone -> 403, matching phone -> 200) and restores stockCount to 5', async () => {
-      const wrongPhoneRes = await apiRequest(`/api/orders/${createdOrderCode}/cancel`, {
+    it('Enforces ownership on self-cancel (unauthenticated -> 401, owner -> 200) and restores stockCount to 5', async () => {
+      const unauthCancel = await apiRequest(`/api/orders/${createdOrderCode}/cancel`, {
         method: 'POST',
-        body: { phone: '0911222333' },
       });
-      assert.equal(wrongPhoneRes.status, 403);
+      assert.equal(unauthCancel.status, 401);
 
       const cancelRes = await apiRequest(`/api/orders/${createdOrderCode}/cancel`, {
         method: 'POST',
-        body: { phone: TEST_ORDER_PHONE_DIGITS },
+        token: customerToken,
       });
       assert.equal(cancelRes.status, 200, `Self-cancel failed: ${JSON.stringify(cancelRes.data)}`);
       const cancelledOrder = unwrapEntity(cancelRes.data, 'order');
@@ -877,9 +919,24 @@ describe('PetsFriend Full Backend & REST API Integration Suite (PORT 5062)', () 
       assert.equal(pkg.duration, '60 phút');
     });
 
-    it('Creates Service Booking BKTEST888, looks up by normalized phone, self-cancels, and deletes booking & package', async () => {
+    it('Creates Service Booking BKTEST888 (requires auth), lists own bookings, self-cancels, and deletes booking & package', async () => {
+      const unauthBk = await apiRequest('/api/service-bookings', {
+        method: 'POST',
+        body: {
+          bookingCode: TEST_BOOKING_CODE,
+          packageId: TEST_SPA_PKG_ID,
+          petName: 'Mochi (Poodle)',
+          date: '2026-12-22',
+          timeSlot: '10:30 Sáng',
+          customerName: 'Nguyễn Thảo E2E',
+          customerPhone: TEST_BOOKING_PHONE_RAW,
+        },
+      });
+      assert.equal(unauthBk.status, 401);
+
       const createBkRes = await apiRequest('/api/service-bookings', {
         method: 'POST',
+        token: customerToken,
         body: {
           bookingCode: TEST_BOOKING_CODE,
           packageId: TEST_SPA_PKG_ID,
@@ -900,13 +957,15 @@ describe('PetsFriend Full Backend & REST API Integration Suite (PORT 5062)', () 
       const lookupRes = await apiRequest(
         `/api/service-bookings/lookup?phone=${TEST_BOOKING_PHONE_DIGITS}&bookingCode=${TEST_BOOKING_CODE}`
       );
-      assert.equal(lookupRes.status, 200);
-      const lookedUpBk = unwrapEntity(lookupRes.data, 'booking');
-      assert.equal(lookedUpBk.bookingCode || lookedUpBk.id, TEST_BOOKING_CODE);
+      assert.notEqual(lookupRes.status, 200);
+
+      const listBkRes = await apiRequest('/api/service-bookings', { token: customerToken });
+      assert.equal(listBkRes.status, 200);
+      assert.ok(listBkRes.data.some((b) => (b.bookingCode || b.id) === TEST_BOOKING_CODE));
 
       const cancelRes = await apiRequest(`/api/service-bookings/${TEST_BOOKING_CODE}/cancel`, {
         method: 'POST',
-        body: { phone: TEST_BOOKING_PHONE_DIGITS },
+        token: customerToken,
       });
       assert.equal(cancelRes.status, 200);
       const cancelledBk = unwrapEntity(cancelRes.data, 'booking');
@@ -925,9 +984,21 @@ describe('PetsFriend Full Backend & REST API Integration Suite (PORT 5062)', () 
       assert.equal(delPkgRes.status, 200);
     });
 
-    it('Manages Contact Messages lifecycle (POST 201 -> GET/:id 200 -> PATCH status replied 200 -> DELETE 200)', async () => {
+    it('Manages Contact Messages lifecycle (requires auth on POST -> GET/:id 200 -> PATCH status replied 200 -> DELETE 200)', async () => {
+      const unauthPost = await apiRequest('/api/contact-messages', {
+        method: 'POST',
+        body: {
+          senderName: 'Guest',
+          senderPhone: TEST_CONTACT_PHONE,
+          topic: 'E2E Test Support',
+          message: 'Unauthenticated',
+        },
+      });
+      assert.equal(unauthPost.status, 401);
+
       const postRes = await apiRequest('/api/contact-messages', {
         method: 'POST',
+        token: customerToken,
         body: {
           senderName: 'Lê Minh E2E',
           senderPhone: TEST_CONTACT_PHONE,

@@ -1,6 +1,13 @@
 const userService = require('../services/userService');
 
-async function login(req, res) {
+function sendAuthError(err, res, next) {
+  if (!err?.statusCode && typeof next === 'function') {
+    return next(err);
+  }
+  return res.status(err.statusCode || 500).json({ message: err.message });
+}
+
+async function login(req, res, next) {
   try {
     const body = req.body || {};
     const identifier = body.identifier || body.email || body.username || body.phone;
@@ -16,11 +23,20 @@ async function login(req, res) {
       wishlist,
     });
   } catch (err) {
-    return res.status(err.statusCode || 500).json({ message: err.message });
+    return sendAuthError(err, res, next);
   }
 }
 
-async function register(req, res) {
+async function socialLogin(req, res, next) {
+  try {
+    const result = await userService.socialLogin(req.body || {});
+    return res.status(200).json(result);
+  } catch (err) {
+    return sendAuthError(err, res, next);
+  }
+}
+
+async function register(req, res, next) {
   try {
     const { user, token, addresses } = await userService.register(req.body || {});
     return res.status(201).json({
@@ -30,11 +46,11 @@ async function register(req, res) {
       addresses,
     });
   } catch (err) {
-    return res.status(err.statusCode || 500).json({ message: err.message });
+    return sendAuthError(err, res, next);
   }
 }
 
-async function getMe(req, res) {
+async function getMe(req, res, next) {
   try {
     const { user, addresses, wishlist } = await userService.getProfileMe(req.user.userId);
     return res.status(200).json({
@@ -43,23 +59,24 @@ async function getMe(req, res) {
       wishlist,
     });
   } catch (err) {
-    return res.status(err.statusCode || 500).json({ message: err.message });
+    return sendAuthError(err, res, next);
   }
 }
 
-async function changePassword(req, res) {
+async function changePassword(req, res, next) {
   try {
     await userService.changePassword(req.user.userId, req.body || {});
     return res.status(200).json({
       message: 'Đổi mật khẩu thành công!',
     });
   } catch (err) {
-    return res.status(err.statusCode || 500).json({ message: err.message });
+    return sendAuthError(err, res, next);
   }
 }
 
 module.exports = {
   login,
+  socialLogin,
   register,
   getMe,
   changePassword,

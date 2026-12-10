@@ -103,6 +103,7 @@ function momoResultSignature(data) {
 async function createOnlineOrder(paymentMethod, quantity = 1, extra = {}) {
   const res = await api('/api/orders', {
     method: 'POST',
+    token: customerToken,
     body: {
       customerName: 'Khách Test Thanh Toán',
       customerPhone: TEST_PHONE_RAW,
@@ -177,7 +178,7 @@ describe('PetsFriend Payment Module Integration Suite (PORT 5064)', () => {
     await pool.query(
       `
         INSERT INTO Products (ProductId, Brand, Name, CategoryCode, PetType, Price, PrimaryImage, StockCount)
-        VALUES (?, 'TEST', 'Sản phẩm kiểm thử thanh toán', 'food', 'both', ?, '/images/prod-ceramic-bowl.jpg', ?)
+        VALUES (?, 'TEST', 'Sản phẩm kiểm thử thanh toán', 'food', 'both', ?, '/uploads/products/19-bat-an-gom-su-chan-go-chong-truot/1.jpg', ?)
       `,
       [TEST_PRODUCT_ID, TEST_PRODUCT_PRICE, TEST_PRODUCT_STOCK]
     );
@@ -317,16 +318,17 @@ describe('PetsFriend Payment Module Integration Suite (PORT 5064)', () => {
       assert.equal(await getStock(), before - 2);
     });
 
-    it('Tạo URL thanh toán: sai SĐT bị chặn (403), đúng SĐT nhận paymentUrl có chữ ký hợp lệ', async () => {
+    it('Tạo URL thanh toán: thiếu token (401), chủ đơn nhận paymentUrl có chữ ký hợp lệ', async () => {
       const denied = await api('/api/payments/vnpay/create', {
         method: 'POST',
         body: { orderCode, phone: '0900000000' },
       });
-      assert.equal(denied.status, 403);
+      assert.equal(denied.status, 401);
 
       const r = await api('/api/payments/vnpay/create', {
         method: 'POST',
-        body: { orderCode, phone: TEST_PHONE_DIGITS, bankCode: 'NCB' },
+        token: customerToken,
+        body: { orderCode, bankCode: 'NCB' },
       });
       assert.equal(r.status, 201, JSON.stringify(r.data));
       paymentUrl = r.data.paymentUrl;
@@ -362,16 +364,17 @@ describe('PetsFriend Payment Module Integration Suite (PORT 5064)', () => {
 
       const payAgain = await api('/api/payments/vnpay/create', {
         method: 'POST',
-        body: { orderCode, phone: TEST_PHONE_DIGITS },
+        token: customerToken,
+        body: { orderCode },
       });
       assert.equal(payAgain.status, 409);
     });
 
-    it('Tra cứu thanh toán theo đơn: thiếu quyền (403), đúng SĐT xem được lịch sử giao dịch', async () => {
+    it('Tra cứu thanh toán theo đơn: thiếu quyền (401), chủ đơn xem được lịch sử giao dịch', async () => {
       const denied = await api(`/api/payments/orders/${orderCode}`);
-      assert.equal(denied.status, 403);
+      assert.equal(denied.status, 401);
 
-      const r = await api(`/api/payments/orders/${orderCode}?phone=${TEST_PHONE_RAW}`);
+      const r = await api(`/api/payments/orders/${orderCode}`, { token: customerToken });
       assert.equal(r.status, 200);
       assert.equal(r.data.paymentStatus, 'paid');
       const success = r.data.transactions.find((t) => t.status === 'success');
@@ -405,7 +408,8 @@ describe('PetsFriend Payment Module Integration Suite (PORT 5064)', () => {
 
       const c1 = await api('/api/payments/vnpay/create', {
         method: 'POST',
-        body: { orderCode: code, phone: TEST_PHONE_DIGITS },
+        token: customerToken,
+        body: { orderCode: code },
       });
       assert.equal(c1.status, 201);
 
@@ -423,7 +427,8 @@ describe('PetsFriend Payment Module Integration Suite (PORT 5064)', () => {
 
       const c2 = await api('/api/payments/vnpay/create', {
         method: 'POST',
-        body: { orderCode: code, phone: TEST_PHONE_DIGITS },
+        token: customerToken,
+        body: { orderCode: code },
       });
       assert.equal(c2.status, 201, 'Failed order must be payable again');
       assert.notEqual(c2.data.txnRef, c1.data.txnRef);
@@ -433,7 +438,8 @@ describe('PetsFriend Payment Module Integration Suite (PORT 5064)', () => {
       const o = await createOnlineOrder('cod', 1);
       const r = await api('/api/payments/vnpay/create', {
         method: 'POST',
-        body: { orderCode: o.data.order.id, phone: TEST_PHONE_DIGITS },
+        token: customerToken,
+        body: { orderCode: o.data.order.id },
       });
       assert.equal(r.status, 400);
     });
@@ -445,7 +451,8 @@ describe('PetsFriend Payment Module Integration Suite (PORT 5064)', () => {
       assert.equal(o.status, 201);
       const r = await api('/api/payments/momo/create', {
         method: 'POST',
-        body: { orderCode: o.data.order.id, phone: TEST_PHONE_DIGITS },
+        token: customerToken,
+        body: { orderCode: o.data.order.id },
       });
       assert.ok([201, 502].includes(r.status), `Unexpected status ${r.status}: ${JSON.stringify(r.data)}`);
       if (r.status === 201) assert.ok(r.data.paymentUrl);
@@ -513,6 +520,7 @@ describe('PetsFriend Payment Module Integration Suite (PORT 5064)', () => {
     it('Đơn POS tại quầy -> Đã thanh toán ngay + giao dịch tiền mặt', async () => {
       const r = await api('/api/orders', {
         method: 'POST',
+        token: adminToken,
         body: {
           customerName: 'Khách lẻ tại quầy',
           customerPhone: TEST_PHONE_RAW,
@@ -620,7 +628,7 @@ describe('PetsFriend Payment Module Integration Suite (PORT 5064)', () => {
       assert.ok(r.data.orderCodes.includes(code));
       assert.equal(await getStock(), stockAfterOrder + 3);
 
-      const ord = await api(`/api/orders/${code}`);
+      const ord = await api(`/api/orders/${code}`, { token: adminToken });
       assert.equal(ord.data.status, 'cancelled');
     });
 
@@ -655,7 +663,8 @@ describe('PetsFriend Payment Module Integration Suite (PORT 5064)', () => {
 
       const created = await api('/api/payments/momo/create', {
         method: 'POST',
-        body: { orderCode: code, phone: TEST_PHONE_DIGITS, sandboxFallback: true },
+        token: customerToken,
+        body: { orderCode: code, sandboxFallback: true },
       });
       assert.equal(created.status, 201, JSON.stringify(created.data));
       assert.ok(created.data.qrScanUrl);
@@ -669,12 +678,12 @@ describe('PetsFriend Payment Module Integration Suite (PORT 5064)', () => {
       assert.equal(scanJson.orderCode, code);
       assert.equal(scanJson.customerPhone, undefined);
 
-      // Sai SĐT bị chặn 403
+      // Thiếu token bị chặn 401
       const denied = await api(`/api/payments/orders/${code}/sandbox-complete`, {
         method: 'POST',
-        body: { phone: '0900000000', outcome: 'success' },
+        body: { outcome: 'success' },
       });
-      assert.equal(denied.status, 403);
+      assert.equal(denied.status, 401);
 
       // Cổng ở chế độ production thì chặn giả lập 403
       await api('/api/payment-gateways', {
@@ -684,7 +693,8 @@ describe('PetsFriend Payment Module Integration Suite (PORT 5064)', () => {
       });
       const prodBlocked = await api(`/api/payments/orders/${code}/sandbox-complete`, {
         method: 'POST',
-        body: { phone: TEST_PHONE_DIGITS, outcome: 'success' },
+        token: customerToken,
+        body: { outcome: 'success' },
       });
       assert.equal(prodBlocked.status, 403);
 
@@ -696,7 +706,8 @@ describe('PetsFriend Payment Module Integration Suite (PORT 5064)', () => {
       });
       const ok = await api(`/api/payments/orders/${code}/sandbox-complete`, {
         method: 'POST',
-        body: { phone: TEST_PHONE_DIGITS, outcome: 'success' },
+        token: customerToken,
+        body: { outcome: 'success' },
       });
       assert.equal(ok.status, 200, JSON.stringify(ok.data));
       assert.equal(ok.data.success, true);

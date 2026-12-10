@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 
-const { optionalAuth, requireRole } = require('../middlewares/authMiddleware');
+const { verifyToken, optionalAuth, requireRole } = require('../middlewares/authMiddleware');
 const { parseProductImageUpload } = require('../middlewares/uploadMiddleware');
 const productController = require('../controllers/productController');
 
@@ -58,8 +58,8 @@ router.delete('/products/:id', optionalAuth, requireRole('admin'), productContro
 // 4. Đánh giá sản phẩm (Product Reviews)
 router.get('/product-reviews', productController.listAllReviews);
 router.get('/products/:id/reviews', productController.listProductReviews);
-router.post('/products/:id/reviews', optionalAuth, productController.createProductReview);
-router.put('/product-reviews/:reviewId', optionalAuth, productController.updateProductReview);
-router.delete('/product-reviews/:reviewId', optionalAuth, productController.deleteProductReview);
+router.post('/products/:id/reviews', verifyToken, productController.createProductReview);
+router.put('/product-reviews/:reviewId', verifyToken, productController.updateProductReview);
+router.delete('/product-reviews/:reviewId', verifyToken, productController.deleteProductReview);
 
 module.exports = router;
